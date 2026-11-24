@@ -38,13 +38,15 @@ TypeChecker::TypeChecker(std::string_view source_code,
                          TypeRegistry& type_registry,
                          StringInterner& interner,
                          const ComponentRegistry_DOD& comp_registry,
-                         const std::vector<StringID>& entity_names)
+                         const std::vector<StringID>& entity_names,
+                         const EntityRegistry_DOD& entity_registry)
     : source_(source_code),
       functions_(functions),
       type_registry_(type_registry),
       interner_(interner),
       comp_registry_(comp_registry),
-      entity_names_(entity_names) {}
+      entity_names_(entity_names),
+      entity_registry_(entity_registry) {}
 
 
 /// エラーを errors_ に追記する内部ユーティリティ。
@@ -151,6 +153,7 @@ void TypeChecker::check_function(const FunctionInfo& func) {
 
     // 3. ループや条件分岐の一括検査（今回は空の枠組みだけ作ります）
     check_for_each_loops(func.name_id, func.for_each_loops);
+    check_spawns(func.name_id, func.spawn_statements);
     check_if_statements(func.name_id, func.if_statements);
     check_while_loops(func.name_id, func.while_loops);
     check_loop_controls(func.name_id, func.loop_controls);
@@ -213,6 +216,74 @@ bool TypeChecker::is_declared_entity(StringID entity_id) const {
     return false;
 }
 
+std::optional<uint32_t> TypeChecker::find_entity(StringID entity_id) const {
+    for (uint32_t i = 0; i < entity_registry_.names.size(); ++i) {
+        if (entity_registry_.names[i] == entity_id) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+bool TypeChecker::entity_has_component(uint32_t entity_idx, StringID comp_id) const {
+    uint32_t start = entity_registry_.comp_starts[entity_idx];
+    uint32_t count = entity_registry_.comp_counts[entity_idx];
+    for (uint32_t i = start; i < start + count; ++i) {
+        if (entity_registry_.comp_ids[i] == comp_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+StringID TypeChecker::find_entity_own_field(uint32_t entity_idx, StringID field_id) const {
+    uint32_t start = entity_registry_.field_starts[entity_idx];
+    uint32_t count = entity_registry_.field_counts[entity_idx];
+    for (uint32_t i = start; i < start + count; ++i) {
+        if (entity_registry_.field_names[i] == field_id) {
+            return entity_registry_.field_types[i];
+        }
+    }
+    return kInvalidStringID;
+}
+
+void TypeChecker::check_spawns(StringID func_name, const std::vector<SpawnInfo>& spawns) {
+    for (const auto& spawn : spawns) {
+        auto entity_idx = find_entity(spawn.entity_id);
+        if (!entity_idx) {
+            report_error(func_name, "Unknown entity in spawn", spawn.node);
+            continue;
+        }
+
+        for (const auto& init : spawn.initializers) {
+            std::string_view target_kind = ts_node_type(init.target_node);
+            StringID target_type = kInvalidStringID;
+
+            if (target_kind == "member_expression") {
+                TSNode obj_node = ts_node_child_by_field_name(init.target_node, "object", 6);
+                StringID comp_id  = get_node_string_id(obj_node);
+                if (!entity_has_component(*entity_idx, comp_id)) {
+                    report_error(func_name, "Component does not belong to entity in spawn", spawn.node);
+                }
+
+                target_type = evaluate_member(init.target_node, func_name);
+            } else {
+                StringID field_id = get_node_string_id(init.target_node);
+                target_type = find_entity_own_field(*entity_idx, field_id);
+
+                if (!is_valid(target_type)) {
+                    report_error(func_name, "Unknown field in spawn", spawn.node);
+                }
+            }
+
+            StringID value_type = evaluate_expression(init.value_node, func_name);
+            if (is_valid(target_type) && is_valid(value_type) && target_type != value_type) {
+                report_error(func_name, "Type mismatch in spawn initializer", spawn.node);
+            }
+        }
+    }
+}
+
 /// forEach ループリストを型検査する。
 ///
 /// チェック内容:
@@ -223,20 +294,29 @@ void TypeChecker::check_for_each_loops(StringID func_name, const std::vector<For
     for (const auto& loop : loops) {
 
         // 対象のエンティティ型が組み込み型または宣言済み entity に存在するかチェック
-        if (!type_registry_.is_builtin(loop.target_entity_id) && !is_declared_entity(loop.target_entity_id)) {
+        if (!type_registry_.is_builtin(loop.target_entity_id) && !is_declared_entity(loop.target_entity_id) && !find_entity(loop.target_entity_id)) {
             report_error(func_name, "Unknown target entity in forEach");
         }
 
         // 条件フラグが指定されている場合のみチェック（has_condition() で has_condition = id != kInvalidStringID）
         if (loop.has_condition()) {
-            StringID cond_type = symbol_table_.lookup(loop.condition_id);
+            if (loop.condition_node.id != nullptr && !ts_node_is_null(loop.condition_node)) {
+                active_entity_idx_ = find_entity(loop.target_entity_id);
+                StringID cond_type = evaluate_expression(loop.condition_node, func_name);
+                active_entity_idx_ = std::nullopt;
+                if (is_valid(cond_type) && cond_type != type_registry_.get_bool()) {
+                    report_error(func_name, "forEach condition must be bool");
+                }
+            } else if (loop.has_condition()) {
+                StringID cond_type = symbol_table_.lookup(loop.condition_id);
 
-            if (cond_type == kInvalidStringID) {
-                // 条件式の変数がスコープ内に見つからない
-                report_error(func_name, "Undefined variable in forEach condition");
-            } else if (cond_type != type_registry_.get_bool()) {
-                // 変数は存在するが bool 型ではない
-                report_error(func_name, "forEach condition must be bool");
+                if (cond_type == kInvalidStringID) {
+                    // 条件式の変数がスコープ内に見つからない
+                    report_error(func_name, "Undefined variable in forEach condition");
+                } else if (cond_type != type_registry_.get_bool()) {
+                    // 変数は存在するが bool 型ではない
+                    report_error(func_name, "forEach condition must be bool");
+                }
             }
         }
     }
@@ -317,10 +397,15 @@ StringID TypeChecker::evaluate_identifier(TSNode node, StringID func_name) {
     StringID var_name_id = get_node_string_id(node);
     StringID var_type_id = symbol_table_.lookup(var_name_id);
 
+    if (!is_valid(var_type_id) && active_entity_idx_.has_value()) {
+        var_type_id = find_entity_own_field(*active_entity_idx_, var_name_id);
+    }
+
     if (!is_valid(var_type_id)) {
         report_error(func_name, "Undefined variable: " + std::string(interner_.GetString(var_name_id)), node);
         return kInvalidStringID;
     }
+
     return var_type_id;
 }
 
@@ -566,6 +651,10 @@ StringID TypeChecker::evaluate_member(TSNode node, StringID func_name) {
     if (!comp_idx) {
         report_error(func_name, "Undefined component: " + std::string(interner_.GetString(target_obj_id)));
         return kInvalidStringID;
+    }
+
+    if (active_entity_idx_.has_value() && !entity_has_component(*active_entity_idx_, target_obj_id)) {
+        report_error(func_name, "Component does not belong to entity in forEach");
     }
 
     uint32_t start = comp_registry_.field_starts[*comp_idx];

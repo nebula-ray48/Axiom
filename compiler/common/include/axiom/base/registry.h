@@ -75,9 +75,9 @@ struct IfInfo {
 ///
 /// has_condition() で条件式があるかを確認できる。
 struct ForEachInfo {
-    StringID target_entity_id; // 対象エンティティ（例: "Monster" のID）
-    StringID condition_id;     // 条件式フラグ（例: "is_active" のID、無ければ kInvalidStringID）
-    TSNode condition_node;     // 条件式の AST ノード（詳細解析用。将来の型推論に使う）
+    StringID target_entity_id { kInvalidStringID }; // 対象エンティティ（例: "Monster" のID）
+    StringID condition_id { kInvalidStringID };     // 条件式フラグ（例: "is_active" のID、無ければ kInvalidStringID）
+    TSNode   condition_node {};                    // 条件式の AST ノード（詳細解析用。将来の型推論に使う）
 
     /// 条件式が指定されているかどうかを判定する。
     [[nodiscard]] bool has_condition() const noexcept {
@@ -104,6 +104,37 @@ struct AssignmentInfo {
     TSNode left_node;   // 左辺のノード（"hp" などの変数名）
     TSNode right_node;  // 右辺のノード（"100" や "a + b" などの式）
     TSNode op_node {};
+};
+
+/// DOD (SoA) 形式で entity 定義を保持するレジストリ。
+///
+/// 例: `entity Monster { Position, Velocity, hp: int32, is_active: bool }`
+///   names[0]        = "Monster"
+///   comp_starts[0]  = 0, comp_counts[0]  = 2 -> comp_ids    = ["Position", "Velocity"]
+///   field_starts[0] = 0, field_counts[0] = 2 -> field_names = ["hp", "is_active"]
+///                                               field_types = ["int32", "bool"]
+struct EntityRegistry_DOD {
+    std::vector<StringID> names;
+    std::vector<uint32_t> comp_starts;
+    std::vector<uint32_t> comp_counts;
+    std::vector<StringID> comp_ids;
+    std::vector<uint32_t> field_starts;
+    std::vector<uint32_t> field_counts;
+    std::vector<StringID> field_names;
+    std::vector<StringID> field_types;
+};
+
+/// spawn 文内のフィールド初期化 1つ分（例: `Position.x = 10.0` または `hp = 100`）
+struct SpawnFieldInit {
+    TSNode target_node {}; // member_expression または identifier
+    TSNode value_node  {}; // 初期値式の AST ノード
+};
+
+/// spawn 文 1つ分の情報（例: `spawn Monster { Position.x = 10.0, hp = 100 };`）
+struct SpawnInfo {
+    StringID                    entity_id { kInvalidStringID }; // 生成対象エンティティ名
+    TSNode                      node {};                        // エラー位置報告用
+    std::vector<SpawnFieldInit> initializers;                   // 初期化フィールド一覧
 };
 
 /// return分 型検証
@@ -135,6 +166,7 @@ struct FunctionInfo {
     std::vector<VariableInfo>  variables;       // 関数内の変数宣言一覧
     std::vector<AssignmentInfo> assignments;    // 変数の代入チェック
     std::vector<TSNode> expression_statements;   // 代入以外の単独式文（print_* 等の void 関数呼び出し）
+    std::vector<SpawnInfo> spawn_statements;     // 関数内の spawn 文一覧
     std::vector<ReturnInfo> return_statements;
     std::vector<LoopControlInfo> loop_controls;  // 関数内の break / continue 一覧
 };

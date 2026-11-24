@@ -52,11 +52,15 @@ public:
     /// 解析結果のエンティティ名リスト（StringID）への const 参照を返す。
     [[nodiscard]] const std::vector<StringID>& get_entities() const { return entity_names_; }
 
+    /// 解析結果のエンティティ詳細レジストリ（DOD/SoA）への const 参照を返す。
+    [[nodiscard]] const EntityRegistry_DOD& get_entity_registry() const { return entity_registry_; }
+
 private:
     std::string_view source_;         // ソースコード全体。バイトオフセット計算に使う
     StringInterner&  interner_;       // StringID への変換用
     std::vector<FunctionInfo> functions_;     // 解析結果の蓄積先
     std::vector<StringID>     entity_names_;  // 宣言された entity 名の蓄積先
+    EntityRegistry_DOD        entity_registry_; // 宣言された entity の構成情報（DOD/SoA）
 
     uint32_t while_depth_   = 0; // 現在潜っている while ループの深さ
     uint32_t foreach_depth_ = 0; // 現在潜っている forEach ループの深さ
@@ -83,6 +87,12 @@ private:
 
     /// variable_declaration ノードを解析して VariableInfo を current_func.variables に追加する。
     void analyze_variable(TSNode var_node, FunctionInfo& current_func);
+
+    /// entity_declaration ノードを解析して entity_registry_ にコンポーネント・独自フィールドを登録する。
+    void analyze_entity(TSNode entity_node);
+
+    /// spawn_statement ノードを解析して SpawnInfo を current_func.spawn_statements に追加する。
+    void analyze_spawn(TSNode spawn_node, FunctionInfo& current_func);
 };
 
 }  // namespace axiom

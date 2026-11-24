@@ -228,7 +228,13 @@ int main(int argc, char* argv[]) {
     axiom::AnalyzeAST(root, source, interner, var_registry, comp_registry, ts_symbols);
 
     axiom::TypeRegistry type_registry(interner);
-    axiom::TypeChecker checker(source, analyzer.get_functions(), type_registry, interner, comp_registry, analyzer.get_entities());
+    axiom::TypeChecker checker(source,
+                               analyzer.get_functions(),
+                               type_registry,
+                               interner,
+                               comp_registry,
+                               analyzer.get_entities(),
+                               analyzer.get_entity_registry());
 
     if (!checker.check_all()) {
         bool use_color = IS_TTY(stderr);

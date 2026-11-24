@@ -63,12 +63,32 @@ module.exports = grammar({
 
     _statement: $ => choice(
       $.forEach_statement,
+        $.spawn_statement,
         $.if_statement,
         $.while_statement,
         $.break_statement,
         $.continue_statement,
         $.return_statement,
         $.expression_statement
+    ),
+
+    spawn_field_init: $ => seq(
+      field('target', choice($.member_expression, $.identifier)),
+      '=',
+      field('value', $._expression)
+    ),
+
+    spawn_statement: $ => seq(
+      'spawn',
+      field('entity', $.type_identifier),
+      '{',
+      optional(seq(
+        $.spawn_field_init,
+        repeat(seq(',', $.spawn_field_init)),
+        optional(',')
+      )),
+      '}',
+      optional(';')
     ),
 
     forEach_statement: $ => seq(
