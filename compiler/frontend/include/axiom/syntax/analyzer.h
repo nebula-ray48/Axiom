@@ -64,6 +64,7 @@ private:
 
     uint32_t while_depth_   = 0; // 現在潜っている while ループの深さ
     uint32_t foreach_depth_ = 0; // 現在潜っている forEach ループの深さ
+    StringID active_foreach_entity_id_ { kInvalidStringID }; // 現在の forEach 対象エンティティID
 
     /// TSNode が対応するソーステキストを StringID に変換するヘルパー。
     /// ノードが null なら kInvalidStringID を返す。

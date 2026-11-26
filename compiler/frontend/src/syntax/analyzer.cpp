@@ -149,13 +149,17 @@ void Analyzer::analyze_block(TSNode block_node, FunctionInfo& current_func) {
                 loop_info.condition_id = kInvalidStringID;
                 loop_info.condition_node = TSNode{}; // 空の波括弧で安全にゼロ初期化
             }
+            const StringID target_entity_id = loop_info.target_entity_id;
             current_func.for_each_loops.push_back(std::move(loop_info));
 
             TSNode body_node = ts_node_child_by_field_name(statement, "body", 4);
             if (!ts_node_is_null(body_node)) {
+                const StringID prev_entity_id = active_foreach_entity_id_;
+                active_foreach_entity_id_ = target_entity_id;
                 foreach_depth_++;
                 analyze_block(body_node, current_func);
                 foreach_depth_--;
+                active_foreach_entity_id_ = prev_entity_id;
             }
 
         } else if (type == "if_statement") {
@@ -182,10 +186,12 @@ void Analyzer::analyze_block(TSNode block_node, FunctionInfo& current_func) {
                 assign_info.left_node = left_node;
                 assign_info.right_node = right_node;
                 assign_info.op_node = op_node;
+                assign_info.entity_id = active_foreach_entity_id_;
 
                 current_func.assignments.push_back(assign_info);
             } else if (!ts_node_is_null(expr)) {
                 current_func.expression_statements.push_back(expr);
+                current_func.expression_stmt_entities.push_back(active_foreach_entity_id_);
             }
         } else if (type == "return_statement") {
             ReturnInfo return_info;
@@ -236,6 +242,7 @@ void Analyzer::analyze_variable(TSNode var_node, FunctionInfo& current_func) {
     // 右辺の値ノードを保存（"value" フィールド、5は文字数）
     // TypeChecker での型推論実装時に使う予定（現時点では TODO）
     info.value_node = ts_node_child_by_field_name(var_node, "value", 5);
+    info.entity_id  = active_foreach_entity_id_;
 
     current_func.variables.push_back(std::move(info));
 }
@@ -247,6 +254,7 @@ void Analyzer::analyze_variable(TSNode var_node, FunctionInfo& current_func) {
 ///   複雑な式（x > 0 等）の解析は将来の課題。
 void Analyzer::analyze_if(TSNode if_node, FunctionInfo& current_func) {
     IfInfo if_info;
+    if_info.entity_id = active_foreach_entity_id_;
 
     // "condition" フィールドで条件式を取得（9は "condition" の文字数）
     TSNode condition_node = ts_node_child_by_field_name(if_node, "condition", 9);

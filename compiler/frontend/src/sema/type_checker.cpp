@@ -158,8 +158,13 @@ void TypeChecker::check_function(const FunctionInfo& func) {
     check_while_loops(func.name_id, func.while_loops);
     check_loop_controls(func.name_id, func.loop_controls);
     check_assignments(func.name_id, func.assignments);
-    for (TSNode expr : func.expression_statements) {
-        (void)evaluate_expression(expr, func.name_id);
+    for (size_t i = 0; i < func.expression_statements.size(); ++i) {
+        const auto prev_entity = active_entity_idx_;
+        if (i < func.expression_stmt_entities.size() && is_valid(func.expression_stmt_entities[i])) {
+            active_entity_idx_ = find_entity(func.expression_stmt_entities[i]);
+        }
+        (void)evaluate_expression(func.expression_statements[i], func.name_id);
+        active_entity_idx_ = prev_entity;
     }
     check_return_statements(func.name_id, func.return_type_id, func.return_statements);
 
@@ -178,7 +183,12 @@ void TypeChecker::check_variables(StringID func_name, const std::vector<Variable
 
         // 右辺ノードが存在する場合のみ式を評価
         if (var.value_node.id != nullptr && !ts_node_is_null(var.value_node)) {
+            const auto prev_entity = active_entity_idx_;
+            if (is_valid(var.entity_id)) {
+                active_entity_idx_ = find_entity(var.entity_id);
+            }
             expr_type = evaluate_expression(var.value_node, func_name);
+            active_entity_idx_ = prev_entity;
         }
 
         StringID final_type = var.type_id;
@@ -330,7 +340,12 @@ void TypeChecker::check_for_each_loops(StringID func_name, const std::vector<For
 void TypeChecker::check_if_statements(StringID func_name, const std::vector<IfInfo>& if_stmts) {
     for (const auto& stmt : if_stmts) {
         if (stmt.condition_node.id != nullptr && !ts_node_is_null(stmt.condition_node)) {
+            const auto prev_entity = active_entity_idx_;
+            if (is_valid(stmt.entity_id)) {
+                active_entity_idx_ = find_entity(stmt.entity_id);
+            }
             StringID type_id = evaluate_expression(stmt.condition_node, func_name);
+            active_entity_idx_ = prev_entity;
             if (is_valid(type_id) && type_id != type_registry_.get_bool()) {
                 report_error(func_name, "If condition must be bool", stmt.condition_node);
             }
@@ -456,6 +471,11 @@ StringID TypeChecker::evaluate_binary(TSNode node, StringID func_name) {
 
 void TypeChecker::check_assignments(StringID func_name, const std::vector<AssignmentInfo>& assignments) {
     for (const auto& assign : assignments) {
+        const auto prev_entity = active_entity_idx_;
+        if (is_valid(assign.entity_id)) {
+            active_entity_idx_ = find_entity(assign.entity_id);
+        }
+
         std::string_view left_kind = ts_node_type(assign.left_node);
         StringID target_type = kInvalidStringID;
 
@@ -464,15 +484,20 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
 
             const Symbol* sym = symbol_table_.lookup_symbol(var_name_id);
             if (!sym) {
-                report_error(func_name, "Undefined variable: " + std::string(interner_.GetString(var_name_id)));
-                continue;
+                if (active_entity_idx_.has_value()) {
+                    target_type = find_entity_own_field(*active_entity_idx_, var_name_id);
+                }
+                if (!is_valid(target_type)) {
+                    report_error(func_name, "Undefined variable: " + std::string(interner_.GetString(var_name_id)));
+                    active_entity_idx_ = prev_entity;
+                    continue;
+                }
+            } else {
+                if (!sym->is_mutable) {
+                    report_error(func_name, "Cannot assign to immutable variable: " + std::string(interner_.GetString(var_name_id)));
+                }
+                target_type = sym->type_id;
             }
-
-            if (!sym->is_mutable) {
-                report_error(func_name, "Cannot assign to immutable variable: " + std::string(interner_.GetString(var_name_id)));
-            }
-
-            target_type = sym->type_id;
 
         } else if (left_kind == "member_expression") {
             target_type = evaluate_member(assign.left_node, func_name);
@@ -482,6 +507,7 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
 
         } else {
             report_error(func_name, "Invalid assignment target");
+            active_entity_idx_ = prev_entity;
             continue;
         }
 
@@ -497,6 +523,7 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
         if (is_valid(target_type) && is_valid(right_type) && target_type != right_type) {
             report_error(func_name, "Type mismatch in assignment", assign.right_node);
         }
+        active_entity_idx_ = prev_entity;
     }
 }
 

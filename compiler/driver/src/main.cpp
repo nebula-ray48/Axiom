@@ -253,7 +253,7 @@ int main(int argc, char* argv[]) {
     }
 
 #if defined(AXIOM_HAS_PRIVATE_CORE)
-    axiom::ir::IrBuilder builder(source, interner);
+    axiom::ir::IrBuilder builder(source, interner, &comp_registry, &analyzer.get_entity_registry());
     axiom::ir::IrModule module = builder.build(root);
 
     ts_tree_delete(tree);

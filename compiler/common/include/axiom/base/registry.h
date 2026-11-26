@@ -56,6 +56,7 @@ struct VariableInfo {
     StringID type_id;   // 型名（省略可能。省略時は kInvalidStringID）
     bool is_mutable;    // var なら true, val なら false
     TSNode value_node {};  // 右辺の AST ノード（型推論のために保持）
+    StringID entity_id { kInvalidStringID }; // forEach 内の場合に有効な対象エンティティ
 
     /// 型が明示されているか？ kInvalidStringID でなければ true。
     [[nodiscard]] bool has_explicit_type() const noexcept { return is_valid(type_id); }
@@ -65,6 +66,7 @@ struct VariableInfo {
 struct IfInfo {
     StringID condition_id { kInvalidStringID };  // 条件式に使われている変数名のID（後方互換用）
     TSNode condition_node {};                    // 条件式の AST ノード（式評価用）
+    StringID entity_id { kInvalidStringID };     // forEach 内の場合に有効な対象エンティティ
 };
 
 /// forEach ループ1つ分の情報。
@@ -104,6 +106,7 @@ struct AssignmentInfo {
     TSNode left_node;   // 左辺のノード（"hp" などの変数名）
     TSNode right_node;  // 右辺のノード（"100" や "a + b" などの式）
     TSNode op_node {};
+    StringID entity_id { kInvalidStringID }; // forEach 内の場合に有効な対象エンティティ
 };
 
 /// DOD (SoA) 形式で entity 定義を保持するレジストリ。
@@ -166,6 +169,7 @@ struct FunctionInfo {
     std::vector<VariableInfo>  variables;       // 関数内の変数宣言一覧
     std::vector<AssignmentInfo> assignments;    // 変数の代入チェック
     std::vector<TSNode> expression_statements;   // 代入以外の単独式文（print_* 等の void 関数呼び出し）
+    std::vector<StringID> expression_stmt_entities; // expression_statements と並列に保持する forEach 対象エンティティID
     std::vector<SpawnInfo> spawn_statements;     // 関数内の spawn 文一覧
     std::vector<ReturnInfo> return_statements;
     std::vector<LoopControlInfo> loop_controls;  // 関数内の break / continue 一覧
