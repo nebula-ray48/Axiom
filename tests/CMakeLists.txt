@@ -25,6 +25,7 @@ add_executable(axiom-test
 
 target_link_libraries(axiom-test PRIVATE
     axiom-core
+    axiom-lsp-core
     GTest::gtest
 )
 
