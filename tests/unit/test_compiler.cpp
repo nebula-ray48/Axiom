@@ -2167,4 +2167,60 @@ TEST(TypeCheckerTest, BuiltinPrintFunctionsValidAndTypeMismatch) {
     ts_parser_delete(parser);
 }
 
+// Analyzer: entity 定義の DOD 抽出（コンポーネント & 自前フィールド）と spawn 文の抽出
+TEST(AnalyzerTest, ExtractEntityRegistryAndSpawn) {
+    const char* source = R"(
+        entity Monster {
+            Position,
+            Velocity,
+            hp: int32,
+            is_active: bool,
+        }
+
+        fun main() -> int32 {
+            spawn Monster {
+                Position.x = 10.0,
+                Velocity.vx = 1.5,
+                hp = 100,
+                is_active = true,
+            };
+            return 0;
+        }
+    )";
+
+    axiom::StringInterner interner;
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    TSTree* tree      = ts_parser_parse_string(parser, nullptr, source, static_cast<uint32_t>(strlen(source)));
+    TSNode  root_node = ts_tree_root_node(tree);
+    EXPECT_FALSE(ts_node_has_error(root_node));
+
+    axiom::Analyzer analyzer(source, interner);
+    analyzer.analyze_root(root_node);
+
+    const auto& entities = analyzer.get_entity_registry();
+    ASSERT_EQ(entities.names.size(), 1U);
+    EXPECT_EQ(interner.GetString(entities.names[0]), "Monster");
+
+    ASSERT_EQ(entities.comp_counts[0], 2U);
+    EXPECT_EQ(interner.GetString(entities.comp_ids[entities.comp_starts[0] + 0]), "Position");
+    EXPECT_EQ(interner.GetString(entities.comp_ids[entities.comp_starts[0] + 1]), "Velocity");
+
+    ASSERT_EQ(entities.field_counts[0], 2U);
+    EXPECT_EQ(interner.GetString(entities.field_names[entities.field_starts[0] + 0]), "hp");
+    EXPECT_EQ(interner.GetString(entities.field_types[entities.field_starts[0] + 0]), "int32");
+    EXPECT_EQ(interner.GetString(entities.field_names[entities.field_starts[0] + 1]), "is_active");
+    EXPECT_EQ(interner.GetString(entities.field_types[entities.field_starts[0] + 1]), "bool");
+
+    ASSERT_EQ(analyzer.get_functions().size(), 1U);
+    const auto& spawns = analyzer.get_functions()[0].spawn_statements;
+    ASSERT_EQ(spawns.size(), 1U);
+    EXPECT_EQ(interner.GetString(spawns[0].entity_id), "Monster");
+    EXPECT_EQ(spawns[0].initializers.size(), 4U);
+
+    ts_tree_delete(tree);
+    ts_parser_delete(parser);
+}
+
 

@@ -25,6 +25,7 @@ FetchContent_MakeAvailable(tree-sitter)
 enable_testing()
 
 add_subdirectory(compiler)
+add_subdirectory(lsp)
 add_subdirectory(tests)
-# TODO lsp と stdlib は実装時に追加する
+# TODO stdlib は実装時に追加する
 

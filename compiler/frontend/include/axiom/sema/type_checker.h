@@ -59,8 +59,9 @@ public:
                 const std::vector<FunctionInfo>& functions,
                 TypeRegistry&                    type_registry,
                 StringInterner&                  interner,
-                const ComponentRegistry_DOD&     comp_registry = kEmptyComponentRegistry,
-                const std::vector<StringID>&     entity_names  = kEmptyEntities
+                const ComponentRegistry_DOD&     comp_registry   = kEmptyComponentRegistry,
+                const std::vector<StringID>&     entity_names    = kEmptyEntities,
+                const EntityRegistry_DOD&        entity_registry = kEmptyEntityRegistry
                 );
 
     TypeChecker(const std::vector<FunctionInfo>& functions,
@@ -80,6 +81,7 @@ private:
     // TODO テスト用の空のレジストリ
     inline static const ComponentRegistry_DOD kEmptyComponentRegistry{};
     inline static const std::vector<StringID> kEmptyEntities{};
+    inline static const EntityRegistry_DOD    kEmptyEntityRegistry{};
 
     // --- 外部から受け取るデータ（参照のみ、所有権はなし）---
     std::string_view source_;
@@ -88,10 +90,12 @@ private:
     StringInterner& interner_;
     const ComponentRegistry_DOD& comp_registry_;
     const std::vector<StringID>& entity_names_;
+    const EntityRegistry_DOD&    entity_registry_;
 
     // --- 検査中に状態が変化するデータ ---
-    SymbolTable          symbol_table_;  // スコープ管理付きの変数テーブル
-    std::vector<TypeError> errors_;      // 検出したエラーの蓄積先
+    SymbolTable            symbol_table_;  // スコープ管理付きの変数テーブル
+    std::vector<TypeError> errors_;        // 検出したエラーの蓄積先
+    std::optional<uint32_t> active_entity_idx_; // forEach 検査中の対象 entity インデックス
 
     // --- 内部の検証ロジック ---
 
@@ -111,8 +115,12 @@ private:
     void check_variables(StringID func_name, const std::vector<VariableInfo>& variables);
 
     /// forEach ループの配列を一括チェック（エンティティ型・条件式の型を確認）。
-    [[nodiscard]] bool is_declared_entity(StringID entity_id) const;
+    [[nodiscard]] bool                    is_declared_entity(StringID entity_id) const;
+    [[nodiscard]] std::optional<uint32_t> find_entity(StringID entity_id) const;
+    [[nodiscard]] bool                    entity_has_component(uint32_t entity_idx, StringID comp_id) const;
+    [[nodiscard]] StringID                find_entity_own_field(uint32_t entity_idx, StringID field_id) const;
     void check_for_each_loops(StringID func_name, const std::vector<ForEachInfo>& loops);
+    void check_spawns(StringID func_name, const std::vector<SpawnInfo>& spawns);
 
     /// if 文の配列を一括チェック（条件式が bool 型かを確認）。
     void check_if_statements(StringID func_name, const std::vector<IfInfo>& if_stmts);

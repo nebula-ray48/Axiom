@@ -50,6 +50,7 @@ void Analyzer::analyze_root(TSNode root_node) {
             StringID entity_id = get_node_string_id(name_node);
             if (is_valid(entity_id)) {
                 entity_names_.push_back(entity_id);
+                analyze_entity(child);
             }
         }
     }
@@ -148,17 +149,24 @@ void Analyzer::analyze_block(TSNode block_node, FunctionInfo& current_func) {
                 loop_info.condition_id = kInvalidStringID;
                 loop_info.condition_node = TSNode{}; // 空の波括弧で安全にゼロ初期化
             }
+            const StringID target_entity_id = loop_info.target_entity_id;
             current_func.for_each_loops.push_back(std::move(loop_info));
 
             TSNode body_node = ts_node_child_by_field_name(statement, "body", 4);
             if (!ts_node_is_null(body_node)) {
+                const StringID prev_entity_id = active_foreach_entity_id_;
+                active_foreach_entity_id_ = target_entity_id;
                 foreach_depth_++;
                 analyze_block(body_node, current_func);
                 foreach_depth_--;
+                active_foreach_entity_id_ = prev_entity_id;
             }
 
         } else if (type == "if_statement") {
             analyze_if(statement, current_func);
+
+        } else if (type == "spawn_statement") {
+            analyze_spawn(statement, current_func);
 
         } else if (type == "while_statement") {
             analyze_while(statement, current_func);
@@ -178,10 +186,12 @@ void Analyzer::analyze_block(TSNode block_node, FunctionInfo& current_func) {
                 assign_info.left_node = left_node;
                 assign_info.right_node = right_node;
                 assign_info.op_node = op_node;
+                assign_info.entity_id = active_foreach_entity_id_;
 
                 current_func.assignments.push_back(assign_info);
             } else if (!ts_node_is_null(expr)) {
                 current_func.expression_statements.push_back(expr);
+                current_func.expression_stmt_entities.push_back(active_foreach_entity_id_);
             }
         } else if (type == "return_statement") {
             ReturnInfo return_info;
@@ -232,6 +242,7 @@ void Analyzer::analyze_variable(TSNode var_node, FunctionInfo& current_func) {
     // 右辺の値ノードを保存（"value" フィールド、5は文字数）
     // TypeChecker での型推論実装時に使う予定（現時点では TODO）
     info.value_node = ts_node_child_by_field_name(var_node, "value", 5);
+    info.entity_id  = active_foreach_entity_id_;
 
     current_func.variables.push_back(std::move(info));
 }
@@ -243,6 +254,7 @@ void Analyzer::analyze_variable(TSNode var_node, FunctionInfo& current_func) {
 ///   複雑な式（x > 0 等）の解析は将来の課題。
 void Analyzer::analyze_if(TSNode if_node, FunctionInfo& current_func) {
     IfInfo if_info;
+    if_info.entity_id = active_foreach_entity_id_;
 
     // "condition" フィールドで条件式を取得（9は "condition" の文字数）
     TSNode condition_node = ts_node_child_by_field_name(if_node, "condition", 9);
@@ -324,6 +336,68 @@ void Analyzer::analyze_parameters(TSNode params_node, FunctionInfo& current_func
             current_func.parameters.push_back(param_info);
         }
     }
+}
+
+void Analyzer::analyze_entity(TSNode entity_node) {
+    TSNode   name_node = ts_node_child_by_field_name(entity_node, "name", 4);
+    StringID entity_id = get_node_string_id(name_node);
+    if (!is_valid(entity_id)) {
+        return;
+    }
+
+    uint32_t comp_start  = static_cast<uint32_t>(entity_registry_.comp_ids.size());
+    uint32_t comp_count  = 0;
+    uint32_t field_start = static_cast<uint32_t>(entity_registry_.field_names.size());
+    uint32_t field_count = 0;
+    
+    uint32_t count = ts_node_named_child_count(entity_node);
+    for (uint32_t i = 1; i < count; ++i) {
+        TSNode           child      = ts_node_named_child(entity_node, i);
+        std::string_view child_type = ts_node_type(child);
+
+        if (child_type == "type_identifier") {
+            StringID comp_id = get_node_string_id(child);
+            if (is_valid(comp_id)) {
+                entity_registry_.comp_ids.push_back(comp_id);
+                comp_count++;
+            }
+        } else if (child_type == "field_definition") {
+            TSNode f_name_node = ts_node_child_by_field_name(child, "name", 4);
+            TSNode f_type_node = ts_node_child_by_field_name(child, "type", 4);
+            entity_registry_.field_names.push_back(get_node_string_id(f_name_node));
+            entity_registry_.field_types.push_back(get_node_string_id(f_type_node));
+            field_count++;
+        }
+    }
+
+    entity_registry_.names.push_back(entity_id);
+    entity_registry_.comp_starts.push_back(comp_start);
+    entity_registry_.comp_counts.push_back(comp_count);
+    entity_registry_.field_starts.push_back(field_start);
+    entity_registry_.field_counts.push_back(field_count);
+}
+
+void Analyzer::analyze_spawn(TSNode spawn_node, FunctionInfo& current_func) {
+    SpawnInfo info;
+    info.node = spawn_node;
+
+    TSNode entity_node = ts_node_child_by_field_name(spawn_node, "entity", 6);
+    info.entity_id     = get_node_string_id(entity_node);
+
+    uint32_t count = ts_node_named_child_count(spawn_node);
+    for (uint32_t i = 0; i < count; ++i) {
+        TSNode child = ts_node_named_child(spawn_node, i);
+        if (std::string_view(ts_node_type(child)) == "spawn_field_init") {
+            TSNode target_node = ts_node_child_by_field_name(child, "target", 6);
+            TSNode value_node  = ts_node_child_by_field_name(child, "value", 5);
+            info.initializers.push_back(SpawnFieldInit{
+                .target_node = target_node,
+                .value_node  = value_node,
+            });
+        }
+    }
+
+    current_func.spawn_statements.push_back(std::move(info));
 }
 
 } // namespace axiom
