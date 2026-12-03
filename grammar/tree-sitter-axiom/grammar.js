@@ -198,7 +198,7 @@ module.exports = grammar({
       prec.left('and', seq($._expression, 'and', $._expression)),
       prec.left('compare', seq($._expression, choice('<', '<=', '>', '>=', '==', '!='), $._expression)),
       prec.left('add', seq($._expression, choice('+', '-'), $._expression)),
-      prec.left('multiply', seq($._expression, choice('*', '/'), $._expression))
+      prec.left('multiply', seq($._expression, choice('*', '/', '%'), $._expression))
     ),
 
     unary_expression: $ => prec('not', seq('not', $._expression)),

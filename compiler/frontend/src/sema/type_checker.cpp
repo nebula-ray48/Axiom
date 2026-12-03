@@ -466,6 +466,15 @@ StringID TypeChecker::evaluate_binary(TSNode node, StringID func_name) {
         return bool_id;
     }
 
+    else if (op == "%") {
+        StringID int32_id = type_registry_.get_int32();
+        if (left_type != int32_id || right_type != int32_id) {
+            report_error(func_name, "Operands of '%' must be int32", node);
+            return kInvalidStringID;
+        }
+        return int32_id;
+    }
+
     return kInvalidStringID;
 }
 
