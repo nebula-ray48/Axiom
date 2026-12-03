@@ -171,6 +171,9 @@ void Analyzer::analyze_block(TSNode block_node, FunctionInfo& current_func) {
         } else if (type == "while_statement") {
             analyze_while(statement, current_func);
 
+        } else if (type == "for_statement") {
+            analyze_for(statement, current_func);
+
         } else if (type == "variable_declaration") {
             analyze_variable(statement, current_func);
         }
@@ -204,11 +207,10 @@ void Analyzer::analyze_block(TSNode block_node, FunctionInfo& current_func) {
             LoopControlInfo info;
             info.node = statement;
             info.is_break = (type == "break_statement");
-            info.in_while_loop = (while_depth_ > 0);
+            info.in_while_loop = (while_depth_ > 0 || for_depth_ > 0);
             info.in_foreach_loop = (foreach_depth_ > 0);
             current_func.loop_controls.push_back(info);
         }
-
     }
 }
 
@@ -311,6 +313,64 @@ void Analyzer::analyze_while(TSNode while_node, FunctionInfo& current_func) {
         while_depth_--;
     }
 
+}
+
+void Analyzer::analyze_for(TSNode for_node, FunctionInfo& current_func) {
+    ForInfo info;
+    info.entity_id = active_foreach_entity_id_;
+
+    // 1. init（var i = 0; または i = 0;）
+    TSNode init_node = ts_node_child_by_field_name(for_node, "init", 4);
+    if (!ts_node_is_null(init_node)) {
+        info.init_node = init_node;
+        std::string_view init_type = ts_node_type(init_node);
+        if (init_type == "variable_declaration") {
+            analyze_variable(init_node, current_func);
+        } else if (init_type == "assignment_expression") {
+            AssignmentInfo assign_info;
+            assign_info.left_node  = ts_node_child_by_field_name(init_node, "left", 4);
+            assign_info.right_node = ts_node_child_by_field_name(init_node, "right", 5);
+            assign_info.op_node    = ts_node_child_by_field_name(init_node, "operator", 8);
+            assign_info.entity_id  = active_foreach_entity_id_;
+            current_func.assignments.push_back(assign_info);
+        } else {
+            current_func.expression_statements.push_back(init_node);
+            current_func.expression_stmt_entities.push_back(active_foreach_entity_id_);
+        }
+    }
+
+    // 2. condition（i < 4）
+    TSNode cond_node = ts_node_child_by_field_name(for_node, "condition", 9);
+    if (!ts_node_is_null(cond_node)) {
+        info.condition_node = cond_node;
+    }
+
+    // 3. update（i += 1）
+    TSNode update_node = ts_node_child_by_field_name(for_node, "update", 6);
+    if (!ts_node_is_null(update_node)) {
+        info.update_node = update_node;
+        if (std::string_view(ts_node_type(update_node)) == "assignment_expression") {
+            AssignmentInfo assign_info;
+            assign_info.left_node  = ts_node_child_by_field_name(update_node, "left", 4);
+            assign_info.right_node = ts_node_child_by_field_name(update_node, "right", 5);
+            assign_info.op_node    = ts_node_child_by_field_name(update_node, "operator", 8);
+            assign_info.entity_id  = active_foreach_entity_id_;
+            current_func.assignments.push_back(assign_info);
+        } else {
+            current_func.expression_statements.push_back(update_node);
+            current_func.expression_stmt_entities.push_back(active_foreach_entity_id_);
+        }
+    }
+
+    current_func.for_loops.push_back(std::move(info));
+
+    // 4. body ブロックを再帰解析（break / continue 用に for_depth_ を増減）
+    TSNode body_node = ts_node_child_by_field_name(for_node, "body", 4);
+    if (!ts_node_is_null(body_node)) {
+        for_depth_++;
+        analyze_block(body_node, current_func);
+        for_depth_--;
+    }
 }
 
 /// parameter_list ノードを走査し、各 parameter ノードから ParameterInfo を生成する。

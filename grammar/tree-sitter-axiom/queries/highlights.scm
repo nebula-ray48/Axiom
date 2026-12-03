@@ -10,6 +10,7 @@
   "entity"
   "error"
   "forEach"
+  "for"
   "where"
   "if"
   "try"

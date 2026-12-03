@@ -65,6 +65,7 @@ private:
     uint32_t while_depth_   = 0; // 現在潜っている while ループの深さ
     uint32_t foreach_depth_ = 0; // 現在潜っている forEach ループの深さ
     StringID active_foreach_entity_id_ { kInvalidStringID }; // 現在の forEach 対象エンティティID
+    uint32_t for_depth_     = 0; // 現在潜っている for ループの深さ
 
     /// TSNode が対応するソーステキストを StringID に変換するヘルパー。
     /// ノードが null なら kInvalidStringID を返す。
@@ -85,6 +86,8 @@ private:
 
     /// while_statement ノードを解析して WhileInfo を追加し、body ブロックを再帰解析する。
     void analyze_while(TSNode while_node, FunctionInfo& current_func);
+
+    void analyze_for(TSNode for_node, FunctionInfo& current_func);
 
     /// variable_declaration ノードを解析して VariableInfo を current_func.variables に追加する。
     void analyze_variable(TSNode var_node, FunctionInfo& current_func);

@@ -119,6 +119,15 @@ module.exports = grammar({
         break_statement: $ => seq('break', ';'),
         continue_statement: $ => seq('continue', ';'),
 
+        for_statement: $ => seq(
+            'for', '(',
+            field('init', optional(choice($.variable_declaration, seq($._expression, ';')))),
+            field('condition', optional($._expression)), ';',
+            field('update', optional($._expression)),
+            ')',
+            field('body', $.block)
+        ),
+
     return_statement: $ => seq('return', optional($._expression), ';'),
 
     expression_statement: $ => seq($._expression, ';'),

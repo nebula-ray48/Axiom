@@ -385,6 +385,17 @@ void TypeChecker::check_while_loops(StringID func_name, const std::vector<WhileI
     }
 }
 
+void TypeChecker::check_for_loops(StringID func_name, const std::vector<ForInfo>& for_loops) {
+    for (const auto& loop : for_loops) {
+        if (!ts_node_is_null(loop.condition_node)) {
+            StringID type_id = evaluate_expression(loop.condition_node, func_name);
+            if (is_valid(type_id) && type_id != type_registry_.get_bool()) {
+                report_error(func_name, "For condition must be bool", loop.condition_node);
+            }
+        }
+    }
+}
+
 std::string_view TypeChecker::get_node_text(TSNode node) const {
     if (ts_node_is_null(node)) return "";
     uint32_t start = ts_node_start_byte(node);

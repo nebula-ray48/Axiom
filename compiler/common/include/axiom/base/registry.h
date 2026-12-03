@@ -93,6 +93,14 @@ struct WhileInfo {
     TSNode condition_node {};                    // 条件式の AST ノード（式評価用）
 };
 
+/// for ループ1つ分の情報。
+struct ForInfo {
+    TSNode   init_node {};       // 初期化（例: var i = 0; / i = 0; / null可）
+    TSNode   condition_node {};  // 条件式（例: i < 4 / null可 → bool 検査）
+    TSNode   update_node {};     // 更新式（例: i += 1 / null可 → 代入・式検査）
+    StringID entity_id { kInvalidStringID }; // forEach 内の場合のみ有効（任意）
+};
+
 /// break / continue 文 1つ分の情報
 struct LoopControlInfo {
     TSNode node {};           // ASTノード（エラー報告の位置用）
@@ -166,6 +174,7 @@ struct FunctionInfo {
     std::vector<ForEachInfo>   for_each_loops;  // 関数内の forEach 一覧
     std::vector<IfInfo>        if_statements;   // 関数内の if 文一覧
     std::vector<WhileInfo>     while_loops;     // 関数内の while 一覧
+    std::vector<ForInfo>       for_loops;
     std::vector<VariableInfo>  variables;       // 関数内の変数宣言一覧
     std::vector<AssignmentInfo> assignments;    // 変数の代入チェック
     std::vector<TSNode> expression_statements;   // 代入以外の単独式文（print_* 等の void 関数呼び出し）

@@ -24,7 +24,7 @@
       "patterns": [
         {
           "name": "keyword.control.axiom",
-          "match": "\\b(forEach|where|spawn|if|else|while|break|continue|return|try)\\b"
+          "match": "\\b(forEach|for|where|spawn|if|else|while|break|continue|return|try)\\b"
         },
         {
           "name": "keyword.declaration.axiom",
