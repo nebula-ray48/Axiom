@@ -15,8 +15,8 @@ module.exports = grammar({
             'multiply',    // 乗除: * , /
             'add',         // 加減: + , -
             'compare',     // 比較: < , <= , ==
-            'and',         // 論理積: and
-            'or',          // 論理和: or
+            'and',         // 論理積: &&
+            'or',          // 論理和: ||
             'assignment'   // 左辺 = 右辺
         ]
     ],
@@ -194,8 +194,8 @@ module.exports = grammar({
     try_expression: $ => prec('try', seq('try', $._expression)),
 
     binary_expression: $ => choice(
-      prec.left('or', seq($._expression, 'or', $._expression)),
-      prec.left('and', seq($._expression, 'and', $._expression)),
+      prec.left('or', seq($._expression, '||', $._expression)),
+      prec.left('and', seq($._expression, '&&', $._expression)),
       prec.left('compare', seq($._expression, choice('<', '<=', '>', '>=', '==', '!='), $._expression)),
       prec.left('add', seq($._expression, choice('+', '-'), $._expression)),
       prec.left('multiply', seq($._expression, choice('*', '/', '%'), $._expression))

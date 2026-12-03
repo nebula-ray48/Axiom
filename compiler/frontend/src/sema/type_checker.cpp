@@ -456,11 +456,11 @@ StringID TypeChecker::evaluate_binary(TSNode node, StringID func_name) {
         }
         return interner_.Intern("bool");
     }
-    // 論理演算 (and, or)
-    else if (op == "and" || op == "or") {
+    // 論理演算 (&&, ||)
+    else if (op == "&&" || op == "||") {
         StringID bool_id = interner_.Intern("bool");
         if (left_type != bool_id || right_type != bool_id) {
-            report_error(func_name, "Operands of 'and' / 'or' must be bool", node);
+            report_error(func_name, "Operands of '&&' / '||' must be bool", node);
             return kInvalidStringID;
         }
         return bool_id;

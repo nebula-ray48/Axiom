@@ -672,7 +672,7 @@ TEST(TypeCheckerTest, ExpressionEvaluationLogicalErrors) {
         fun bad_logic() -> void {
             val num = 10;
             val bad_not = not num;
-            val bad_and = true and 20;
+            val bad_and = true && 20;
         }
     )";
 
@@ -692,7 +692,7 @@ TEST(TypeCheckerTest, ExpressionEvaluationLogicalErrors) {
     EXPECT_FALSE(checker.check_all());
     ASSERT_EQ(checker.get_errors().size(), 2);
     EXPECT_NE(checker.get_errors()[0].message.find("Operand of 'not' must be bool"), std::string::npos);
-    EXPECT_NE(checker.get_errors()[1].message.find("Operands of 'and' / 'or' must be bool"), std::string::npos);
+    EXPECT_NE(checker.get_errors()[1].message.find("Operands of '&&' / '||' must be bool"), std::string::npos);
 
     ts_tree_delete(tree);
     ts_parser_delete(parser);
@@ -1427,7 +1427,7 @@ TEST(TypeCheckerTest, ParenthesizedExpressionLogical) {
     const char* source = R"(
         fun main() -> void {
             val x: i32 = 5;
-            val flag: bool = not (x > 0 and x < 10);
+            val flag: bool = not (x > 0 && x < 10);
         }
     )";
 

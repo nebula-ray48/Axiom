@@ -44,8 +44,8 @@ pub fun sum_even_weights(limit: i32) -> f32 {
     var total: f32 = 0.0;
     var i: i32 = 0;
 
-    // 短絡評価: i < 4 and ... により範囲外アクセスを防止
-    while i < 4 and scores[i] > 0 {
+    // 短絡評価: i < 4 && ... により範囲外アクセスを防止
+    while i < 4 && scores[i] > 0 {
         if i % 2 == 1 {
             total += weights[1];
             i += 1;
@@ -71,13 +71,13 @@ pub fun step_simulation(dt: f32, world_width: f32, tick: i32) -> void {
         wave_damage = 20;
     }
 
-    forEach Monster where is_active and not (hp <= 0) {
+    forEach Monster where is_active && not (hp <= 0) {
         Position.x += Velocity.vx * dt;
         Position.y += Velocity.vy * dt;
         hp -= wave_damage;
 
         // 境界を超えたら進行方向を反転
-        val out_of_bounds = Position.x < 0.0 or Position.x > world_width;
+        val out_of_bounds = Position.x < 0.0 || Position.x > world_width;
         if out_of_bounds {
             Velocity.vx *= 0.0 - 1.0;
         }

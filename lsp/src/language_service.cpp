@@ -566,7 +566,7 @@ constexpr std::string_view kKeywords[] = {
     "pub", "fun", "component", "entity", "error",
     "spawn", "forEach", "where", "val", "var",
     "if", "else", "while", "break", "continue", "return",
-    "try", "and", "or", "not", "true", "false", "soa", "aos",
+    "try", "not", "true", "false", "soa", "aos",
 };
 
 }  // namespace
