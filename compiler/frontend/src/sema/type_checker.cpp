@@ -396,9 +396,9 @@ std::string_view TypeChecker::get_node_text(TSNode node) const {
 StringID TypeChecker::evaluate_number(TSNode node) {
     std::string_view text = get_node_text(node); // ノードの文字列を取得
     if (text.find('.') != std::string_view::npos) {
-        return interner_.Intern("float32");
+        return interner_.Intern("f32");
     }
-    return interner_.Intern("int32");
+    return interner_.Intern("i32");
 }
 
 StringID TypeChecker::evaluate_identifier(TSNode node, StringID func_name) {
@@ -469,7 +469,7 @@ StringID TypeChecker::evaluate_binary(TSNode node, StringID func_name) {
     else if (op == "%") {
         StringID int32_id = type_registry_.get_int32();
         if (left_type != int32_id || right_type != int32_id) {
-            report_error(func_name, "Operands of '%' must be int32", node);
+            report_error(func_name, "Operands of '%' must be i32", node);
             return kInvalidStringID;
         }
         return int32_id;

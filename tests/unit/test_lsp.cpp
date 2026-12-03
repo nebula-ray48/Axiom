@@ -88,10 +88,10 @@ TEST(LspTransportTest, FrameRoundTripAndCaseInsensitiveHeader) {
 
 TEST(LspLanguageServiceTest, DiagnosticsValidSyntaxAndTypeErrors) {
     constexpr std::string_view valid_scalar_src = R"(
-        fun add(a: int32, b: int32) -> int32 {
+        fun add(a: i32, b: i32) -> i32 {
             return a + b;
         }
-        fun main() -> int32 {
+        fun main() -> i32 {
             val total = add(10, 20);
             print_i32(total);
             return 0;
@@ -102,13 +102,13 @@ TEST(LspLanguageServiceTest, DiagnosticsValidSyntaxAndTypeErrors) {
 #if defined(AXIOM_HAS_PRIVATE_CORE)
     constexpr std::string_view valid_ecs_src = R"(
         component Position {
-            x: float32,
+            x: f32,
         }
         entity Monster {
             Position,
-            hp: int32,
+            hp: i32,
         }
-        fun main() -> int32 {
+        fun main() -> i32 {
             spawn Monster { Position.x = 1.0, hp = 10 };
             forEach Monster where hp > 0 {
                 Position.x += 2.0;
@@ -119,14 +119,14 @@ TEST(LspLanguageServiceTest, DiagnosticsValidSyntaxAndTypeErrors) {
     EXPECT_TRUE(LanguageService::analyze_diagnostics(valid_ecs_src).empty());
 #endif
 
-    constexpr std::string_view type_err_src = R"(fun main() -> int32 {
-    /* 日本語 */ val x: int32 = 3.14;
+    constexpr std::string_view type_err_src = R"(fun main() -> i32 {
+    /* 日本語 */ val x: i32 = 3.14;
     return 0;
 })";
     const auto type_diags = LanguageService::analyze_diagnostics(type_err_src);
     ASSERT_FALSE(type_diags.empty());
 
-    constexpr std::string_view syntax_err_src = R"(fun main() -> int32 {
+    constexpr std::string_view syntax_err_src = R"(fun main() -> i32 {
     val x = ;
     return 0;
 })";
@@ -135,21 +135,21 @@ TEST(LspLanguageServiceTest, DiagnosticsValidSyntaxAndTypeErrors) {
     EXPECT_EQ(syntax_diags[0].range.start.line, 1U);
 
     // Top-level inferred var without explicit type must not crash
-    constexpr std::string_view top_var_src = "val top = 10;\nfun main() -> int32 { return 0; }\n";
+    constexpr std::string_view top_var_src = "val top = 10;\nfun main() -> i32 { return 0; }\n";
     EXPECT_TRUE(LanguageService::analyze_diagnostics(top_var_src).empty());
 }
 
 TEST(LspLanguageServiceTest, CompletionAndHoverEcsAware) {
     constexpr std::string_view partial_member_src =
         "component Position {\n"
-        "    x: float32,\n"
-        "    y: float32,\n"
+        "    x: f32,\n"
+        "    y: f32,\n"
         "}\n"
         "entity Monster {\n"
         "    Position,\n"
-        "    hp: int32,\n"
+        "    hp: i32,\n"
         "}\n"
-        "fun update(dt: float32) -> void {\n"
+        "fun update(dt: f32) -> void {\n"
         "    val factor = 2.0;\n"
         "    forEach Monster {\n"
         "        Position.\n"
@@ -162,7 +162,7 @@ TEST(LspLanguageServiceTest, CompletionAndHoverEcsAware) {
     EXPECT_FALSE(has_completion_label(member_items, "fun"));
 
     constexpr std::string_view partial_entity_src =
-        "entity Monster { hp: int32, }\n"
+        "entity Monster { hp: i32, }\n"
         "fun f() -> void {\n"
         "    forEach Mon\n"
         "}\n";
@@ -171,15 +171,15 @@ TEST(LspLanguageServiceTest, CompletionAndHoverEcsAware) {
 
     constexpr std::string_view complete_src =
         "component Position {\n"
-        "    x: float32,\n"
-        "    y: float32,\n"
+        "    x: f32,\n"
+        "    y: f32,\n"
         "}\n"
         "entity Monster {\n"
         "    Position,\n"
-        "    hp: int32,\n"
+        "    hp: i32,\n"
         "}\n"
-        "fun update(dt: float32) -> void {\n"
-        "    val factor: float32 = 2.0;\n"
+        "fun update(dt: f32) -> void {\n"
+        "    val factor: f32 = 2.0;\n"
         "    forEach Monster {\n"
         "        Position.x += factor;\n"
         "    }\n"
@@ -193,7 +193,7 @@ TEST(LspLanguageServiceTest, CompletionAndHoverEcsAware) {
 
     const auto hover_field = LanguageService::hover(complete_src, 11, 17); // 'x' in Position.x
     ASSERT_TRUE(hover_field.has_value());
-    EXPECT_NE(hover_field->markdown.find("Position.x: float32"), std::string::npos);
+    EXPECT_NE(hover_field->markdown.find("Position.x: f32"), std::string::npos);
 
     const auto hover_ent = LanguageService::hover(complete_src, 10, 14); // 'Monster'
     ASSERT_TRUE(hover_ent.has_value());
@@ -211,11 +211,11 @@ TEST(LspServerTest, FullStdioSessionLifecycle) {
     stream_in += frame(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})");
     stream_in += frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
     stream_in += frame(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.ax","languageId":"axiom","version":1,"text":"fun main() -> int32 { return false; }"}}})");
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.ax","languageId":"axiom","version":1,"text":"fun main() -> i32 { return false; }"}}})");
     stream_in += frame(
-        R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.ax","version":2},"contentChanges":[{"text":"component Pos { x: float32, }\nfun main() -> int32 {\n    val p: float32 = 1.0;\n    return 0;\n}"}]}})");
+        R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.ax","version":2},"contentChanges":[{"text":"component Pos { x: f32, }\nfun main() -> i32 {\n    val p: f32 = 1.0;\n    return 0;\n}"}]}})");
     stream_in += frame(
-        R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.ax","version":3},"contentChanges":[{"text":"component Pos { x: float32, }\nfun main() -> int32 {\n    Pos.x = 1.0;\n    return 0;\n}"}]}})");
+        R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///a.ax","version":3},"contentChanges":[{"text":"component Pos { x: f32, }\nfun main() -> i32 {\n    Pos.x = 1.0;\n    return 0;\n}"}]}})");
     stream_in += frame(
         R"({"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///a.ax"},"position":{"line":2,"character":9}}})");
     stream_in += frame(
@@ -271,6 +271,28 @@ TEST(LspServerTest, FullStdioSessionLifecycle) {
     // shutdown ack
     EXPECT_EQ(msgs[7].find("id")->as_int(), 4);
     EXPECT_EQ(msgs[7].find("result")->kind, JsonKind::Null);
+}
+
+TEST(LspDiagnosticsTest, AcceptsShortPrimitiveTypesAndVoidReturn) {
+    constexpr std::string_view src = R"(
+        component Position { x: f32, y: f32, }
+        entity Monster { Position, hp: i32, is_active: bool, }
+        pub fun step(dt: f32, tick: i32) -> void {
+            forEach Monster where is_active {
+                Position.x += dt;
+                if tick % 2 == 0 {
+                    hp -= 10;
+                }
+            }
+        }
+        fun main() -> i32 {
+            spawn Monster { Position.x = 1.0, Position.y = 2.0, hp = 50, is_active = true };
+            step(1.0, 2);
+            return 0;
+        }
+    )";
+    const auto diags = LanguageService::analyze_diagnostics(src);
+    EXPECT_TRUE(diags.empty());
 }
 
 }  // namespace

@@ -8,25 +8,25 @@
 
 // 1. ECS コンポーネント定義（実行時は 16-byte 境界の SoA 列配列へ展開）
 component Position {
-    x: float32,
-    y: float32,
+    x: f32,
+    y: f32,
 }
 
 component Velocity {
-    vx: float32,
-    vy: float32,
+    vx: f32,
+    vy: f32,
 }
 
 // 2. ECS エンティティ定義（コンポーネント合成 + 独自フィールド）
 entity Monster {
     Position,
     Velocity,
-    hp: int32,
+    hp: i32,
     is_active: bool,
 }
 
 // 3. 再帰関数 + if / else if / else
-pub fun fact(n: int32) -> int32 {
+pub fun fact(n: i32) -> i32 {
     if n <= 1 {
         return 1;
     } else {
@@ -35,14 +35,14 @@ pub fun fact(n: int32) -> int32 {
 }
 
 // 4. 固定長配列・型推論・while (break / continue)・短絡評価・剰余 (%)
-pub fun sum_even_weights(limit: int32) -> float32 {
-    var scores: [int32; 4] = [10, 20, 30, 0];
+pub fun sum_even_weights(limit: i32) -> f32 {
+    var scores: [i32; 4] = [10, 20, 30, 0];
     val weights = [1.5, 2.5];  // 型省略による配列・プリミティブ推論
 
     scores[1] += 5;            // 配列要素への複合代入 (25)
 
-    var total: float32 = 0.0;
-    var i: int32 = 0;
+    var total: f32 = 0.0;
+    var i: i32 = 0;
 
     // 短絡評価: i < 4 and ... により範囲外アクセスを防止
     while i < 4 and scores[i] > 0 {
@@ -62,7 +62,7 @@ pub fun sum_even_weights(limit: int32) -> float32 {
 }
 
 // 5. ECS ストリーム更新 (forEach + where 条件 + 複合代入)
-pub fun step_simulation(dt: float32, world_width: float32, tick: int32) -> void {
+pub fun step_simulation(dt: f32, world_width: f32, tick: i32) -> void {
     // 奇数フレーム・偶数フレームで % を使った簡易ダメージ分岐
     var wave_damage = 15;
     if tick % 2 == 0 {
@@ -89,7 +89,7 @@ pub fun step_simulation(dt: float32, world_width: float32, tick: int32) -> void 
     }
 }
 
-fun main() -> int32 {
+fun main() -> i32 {
     // 再帰と配列・while・% の計算確認
     val f5 = fact(5);              // 120
     val weight_sum = sum_even_weights(3); // 1.5 + 2.5 + 1.5 = 5.5
@@ -106,7 +106,7 @@ fun main() -> int32 {
     step_simulation(1.0, 100.0, 3);
 
     // 全エンティティの状態出力 + 生存数カウント
-    var alive_count: int32 = 0;
+    var alive_count: i32 = 0;
     forEach Monster {
         print_f32(Position.x);
         print_f32(Velocity.vx);

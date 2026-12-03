@@ -551,15 +551,15 @@ struct BuiltinDef {
 };
 
 constexpr BuiltinDef kBuiltinFns[] = {
-    { .name = "print_i32",  .param_name = "val", .param_type = "int32" },
-    { .name = "print_f32",  .param_name = "val", .param_type = "float32" },
+    { .name = "print_i32",  .param_name = "val", .param_type = "i32" },
+    { .name = "print_f32",  .param_name = "val", .param_type = "f32" },
     { .name = "print_bool", .param_name = "val", .param_type = "bool" },
 };
 
 constexpr std::string_view kPrimitiveTypes[] = {
-    "int8", "int16", "int32", "int64",
-    "uint8", "uint16", "uint32", "uint64",
-    "float32", "float64", "bool", "string",
+    "i8", "i16", "i32", "i64",
+    "u8", "u16", "u32", "u64",
+    "f32", "f64", "bool", "string",
 };
 
 constexpr std::string_view kKeywords[] = {

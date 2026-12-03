@@ -701,6 +701,10 @@
           {
             "type": "type_identifier",
             "named": true
+          },
+          {
+            "type": "void",
+            "named": false
           }
         ]
       }
@@ -1620,11 +1624,11 @@
     "named": false
   },
   {
-    "type": "float32",
+    "type": "f32",
     "named": false
   },
   {
-    "type": "float64",
+    "type": "f64",
     "named": false
   },
   {
@@ -1636,27 +1640,27 @@
     "named": false
   },
   {
+    "type": "i16",
+    "named": false
+  },
+  {
+    "type": "i32",
+    "named": false
+  },
+  {
+    "type": "i64",
+    "named": false
+  },
+  {
+    "type": "i8",
+    "named": false
+  },
+  {
     "type": "identifier",
     "named": true
   },
   {
     "type": "if",
-    "named": false
-  },
-  {
-    "type": "int16",
-    "named": false
-  },
-  {
-    "type": "int32",
-    "named": false
-  },
-  {
-    "type": "int64",
-    "named": false
-  },
-  {
-    "type": "int8",
     "named": false
   },
   {
@@ -1700,19 +1704,19 @@
     "named": true
   },
   {
-    "type": "uint16",
+    "type": "u16",
     "named": false
   },
   {
-    "type": "uint32",
+    "type": "u32",
     "named": false
   },
   {
-    "type": "uint64",
+    "type": "u64",
     "named": false
   },
   {
-    "type": "uint8",
+    "type": "u8",
     "named": false
   },
   {
@@ -1721,6 +1725,10 @@
   },
   {
     "type": "var",
+    "named": false
+  },
+  {
+    "type": "void",
     "named": false
   },
   {

@@ -47,20 +47,20 @@ public:
     /// interner を使って各型名を StringID に変換し、メンバにキャッシュしておく。
     explicit TypeRegistry(StringInterner& interner) : interner_(interner) {
         // 整数型
-        type_int8_    = interner_.Intern("int8");
-        type_int16_   = interner_.Intern("int16");
-        type_int32_   = interner_.Intern("int32");
-        type_int64_   = interner_.Intern("int64");
+        type_int8_    = interner_.Intern("i8");
+        type_int16_   = interner_.Intern("i16");
+        type_int32_   = interner_.Intern("i32");
+        type_int64_   = interner_.Intern("i64");
 
         // 符号なし整数型
-        type_uint8_   = interner_.Intern("uint8");
-        type_uint16_  = interner_.Intern("uint16");
-        type_uint32_  = interner_.Intern("uint32");
-        type_uint64_  = interner_.Intern("uint64");
+        type_uint8_   = interner_.Intern("u8");
+        type_uint16_  = interner_.Intern("u16");
+        type_uint32_  = interner_.Intern("u32");
+        type_uint64_  = interner_.Intern("u64");
 
         // 浮動小数点型とその他
-        type_float32_ = interner_.Intern("float32");
-        type_float64_ = interner_.Intern("float64");
+        type_float32_ = interner_.Intern("f32");
+        type_float64_ = interner_.Intern("f64");
         type_bool_    = interner_.Intern("bool");
         type_string_  = interner_.Intern("string");
 

@@ -159,7 +159,7 @@ void parse_test_code() {
     TSParser* parser = ts_parser_new();
     ts_parser_set_language(parser, tree_sitter_axiom());  // Axiom 言語グラマーをセット
 
-    std::string source_code = "val hp: int32 = 100; component Position { x: float32, y: float32 }";
+    std::string source_code = "val hp: i32 = 100; component Position { x: f32, y: f32 }";
 
     // ソースコードを解析して構文木を生成
     // 第2引数 (nullptr) は「前回の木」で、インクリメンタル更新には使わないので null

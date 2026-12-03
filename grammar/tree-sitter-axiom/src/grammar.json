@@ -267,8 +267,17 @@
                   "type": "FIELD",
                   "name": "return_type",
                   "content": {
-                    "type": "SYMBOL",
-                    "name": "_type_expression"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "void"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "_type_expression"
+                      }
+                    ]
                   }
                 }
               ]
@@ -1426,43 +1435,43 @@
       "members": [
         {
           "type": "STRING",
-          "value": "int8"
+          "value": "i8"
         },
         {
           "type": "STRING",
-          "value": "int16"
+          "value": "i16"
         },
         {
           "type": "STRING",
-          "value": "int32"
+          "value": "i32"
         },
         {
           "type": "STRING",
-          "value": "int64"
+          "value": "i64"
         },
         {
           "type": "STRING",
-          "value": "uint8"
+          "value": "u8"
         },
         {
           "type": "STRING",
-          "value": "uint16"
+          "value": "u16"
         },
         {
           "type": "STRING",
-          "value": "uint32"
+          "value": "u32"
         },
         {
           "type": "STRING",
-          "value": "uint64"
+          "value": "u64"
         },
         {
           "type": "STRING",
-          "value": "float32"
+          "value": "f32"
         },
         {
           "type": "STRING",
-          "value": "float64"
+          "value": "f64"
         },
         {
           "type": "STRING",

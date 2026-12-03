@@ -42,7 +42,7 @@ module.exports = grammar({
     function_declaration: $ => seq(
       optional('pub'), 'fun', field('name', $.identifier),
         '(', field('parameters', optional($.parameter_list)), ')',
-      optional(seq('->', field('return_type', $._type_expression))),
+      optional(seq('->', field('return_type', choice('void', $._type_expression)))),
       field('body', $.block)
     ),
 
@@ -205,9 +205,9 @@ module.exports = grammar({
 
     // --- 組み込み型と識別子の厳格化 ---
       primitive_type: $ => choice(
-          'int8', 'int16', 'int32', 'int64',
-          'uint8', 'uint16', 'uint32', 'uint64',
-          'float32', 'float64',
+          'i8', 'i16', 'i32', 'i64',
+          'u8', 'u16', 'u32', 'u64',
+          'f32', 'f64',
           'bool',
           'string'
       ),
