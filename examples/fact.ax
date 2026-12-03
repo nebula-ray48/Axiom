@@ -1,10 +1,121 @@
-fun fact(n: int32) -> int32 {
+// ============================================================
+// Axiom 現在の実装済み機能 ショーケース (VM / ARM64 JIT / AOT 対応)
+//   axc check examples/fact.ax
+//   axc vm    examples/fact.ax
+//   axc run   examples/fact.ax
+//   axc run -O examples/fact.ax
+// ============================================================
+
+// 1. ECS コンポーネント定義（実行時は 16-byte 境界の SoA 列配列へ展開）
+component Position {
+    x: float32,
+    y: float32,
+}
+
+component Velocity {
+    vx: float32,
+    vy: float32,
+}
+
+// 2. ECS エンティティ定義（コンポーネント合成 + 独自フィールド）
+entity Monster {
+    Position,
+    Velocity,
+    hp: int32,
+    is_active: bool,
+}
+
+// 3. 再帰関数 + if / else if / else
+pub fun fact(n: int32) -> int32 {
     if n <= 1 {
         return 1;
+    } else {
+        return n * fact(n - 1);
     }
-    return n * fact(n - 1);
+}
+
+// 4. 固定長配列・型推論・while (break / continue)・短絡評価・剰余 (%)
+pub fun sum_even_weights(limit: int32) -> float32 {
+    var scores: [int32; 4] = [10, 20, 30, 0];
+    val weights = [1.5, 2.5];  // 型省略による配列・プリミティブ推論
+
+    scores[1] += 5;            // 配列要素への複合代入 (25)
+
+    var total: float32 = 0.0;
+    var i: int32 = 0;
+
+    // 短絡評価: i < 4 and ... により範囲外アクセスを防止
+    while i < 4 and scores[i] > 0 {
+        if i % 2 == 1 {
+            total += weights[1];
+            i += 1;
+            continue;
+        }
+        total += weights[0];
+        if i >= limit {
+            break;
+        }
+        i += 1;
+    }
+
+    return total;
+}
+
+// 5. ECS ストリーム更新 (forEach + where 条件 + 複合代入)
+pub fun step_simulation(dt: float32, world_width: float32, tick: int32) -> void {
+    // 奇数フレーム・偶数フレームで % を使った簡易ダメージ分岐
+    var wave_damage = 15;
+    if tick % 2 == 0 {
+        wave_damage = 25;
+    } else if tick % 3 == 0 {
+        wave_damage = 20;
+    }
+
+    forEach Monster where is_active and not (hp <= 0) {
+        Position.x += Velocity.vx * dt;
+        Position.y += Velocity.vy * dt;
+        hp -= wave_damage;
+
+        // 境界を超えたら進行方向を反転
+        val out_of_bounds = Position.x < 0.0 or Position.x > world_width;
+        if out_of_bounds {
+            Velocity.vx *= 0.0 - 1.0;
+        }
+
+        if hp <= 0 {
+            hp = 0;
+            is_active = false;
+        }
+    }
 }
 
 fun main() -> int32 {
-    return fact(5);
+    // 再帰と配列・while・% の計算確認
+    val f5 = fact(5);              // 120
+    val weight_sum = sum_even_weights(3); // 1.5 + 2.5 + 1.5 = 5.5
+    print_i32(f5);
+    print_f32(weight_sum);
+
+    // エンティティ生成 (spawn)
+    spawn Monster { Position.x = 10.0, Position.y = 0.0, Velocity.vx = 4.0, Velocity.vy = 1.0, hp = 100, is_active = true };
+    spawn Monster { Position.x = 98.0, Position.y = 2.0, Velocity.vx = 5.0, Velocity.vy = 0.5, hp = 20,  is_active = true };
+    spawn Monster { Position.x = 50.0, Position.y = 4.0, Velocity.vx = 2.0, Velocity.vy = 0.0, hp = 0,   is_active = false };
+
+    // 2 ステップ進める
+    step_simulation(1.0, 100.0, 2);
+    step_simulation(1.0, 100.0, 3);
+
+    // 全エンティティの状態出力 + 生存数カウント
+    var alive_count: int32 = 0;
+    forEach Monster {
+        print_f32(Position.x);
+        print_f32(Velocity.vx);
+        print_i32(hp);
+        print_bool(is_active);
+        if is_active {
+            alive_count += 1;
+        }
+    }
+
+    return alive_count;
 }
