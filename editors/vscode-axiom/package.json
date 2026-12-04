@@ -16,6 +16,12 @@
   ],
   "main": "./extension.js",
   "contributes": {
+    "commands": [
+      {
+        "command": "axiom.restartServer",
+        "title": "Axiom: Restart Language Server"
+      }
+    ],
     "languages": [
       {
         "id": "axiom",

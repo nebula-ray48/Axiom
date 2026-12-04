@@ -156,6 +156,7 @@ void TypeChecker::check_function(const FunctionInfo& func) {
     check_spawns(func.name_id, func.spawn_statements);
     check_if_statements(func.name_id, func.if_statements);
     check_while_loops(func.name_id, func.while_loops);
+    check_for_loops(func.name_id, func.for_loops);
     check_loop_controls(func.name_id, func.loop_controls);
     check_assignments(func.name_id, func.assignments);
     for (size_t i = 0; i < func.expression_statements.size(); ++i) {
@@ -202,7 +203,11 @@ void TypeChecker::check_variables(StringID func_name, const std::vector<Variable
                 // 右辺が空配列 [] の場合は、配列型への初期化として一致とみなす
                 bool is_empty_array_init = (expr_type == interner_.Intern("[]") && is_array_type(var.type_id));
                 if (var.type_id != expr_type && !is_empty_array_init) {
-                    report_error(func_name, "Variable type annotation does not match initial value type");
+                    report_error(func_name,
+                                 "Variable type annotation does not match initial value type (expected " +
+                                     std::string(interner_.GetString(var.type_id)) + ", got " +
+                                     std::string(interner_.GetString(expr_type)) + ")",
+                                 var.value_node);
                 }
             }
         }  else {
@@ -385,6 +390,17 @@ void TypeChecker::check_while_loops(StringID func_name, const std::vector<WhileI
     }
 }
 
+void TypeChecker::check_for_loops(StringID func_name, const std::vector<ForInfo>& for_loops) {
+    for (const auto& loop : for_loops) {
+        if (!ts_node_is_null(loop.condition_node)) {
+            StringID type_id = evaluate_expression(loop.condition_node, func_name);
+            if (is_valid(type_id) && type_id != type_registry_.get_bool()) {
+                report_error(func_name, "For condition must be bool", loop.condition_node);
+            }
+        }
+    }
+}
+
 std::string_view TypeChecker::get_node_text(TSNode node) const {
     if (ts_node_is_null(node)) return "";
     uint32_t start = ts_node_start_byte(node);
@@ -396,9 +412,9 @@ std::string_view TypeChecker::get_node_text(TSNode node) const {
 StringID TypeChecker::evaluate_number(TSNode node) {
     std::string_view text = get_node_text(node); // ノードの文字列を取得
     if (text.find('.') != std::string_view::npos) {
-        return interner_.Intern("float32");
+        return interner_.Intern("f32");
     }
-    return interner_.Intern("int32");
+    return interner_.Intern("i32");
 }
 
 StringID TypeChecker::evaluate_identifier(TSNode node, StringID func_name) {
@@ -443,7 +459,11 @@ StringID TypeChecker::evaluate_binary(TSNode node, StringID func_name) {
     // 算術演算 (+, -, *, /)
     if (op == "+" || op == "-" || op == "*" || op == "/") {
         if (left_type != right_type) {
-            report_error(func_name, "Type mismatch in arithmetic operation", node);
+            report_error(func_name,
+                         "Type mismatch in arithmetic operation (" +
+                             std::string(interner_.GetString(left_type)) + " vs " +
+                             std::string(interner_.GetString(right_type)) + ")",
+                         node);
             return kInvalidStringID;
         }
         return left_type; // 例: int32 + int32 -> int32
@@ -451,19 +471,32 @@ StringID TypeChecker::evaluate_binary(TSNode node, StringID func_name) {
     // 比較演算 (==, !=, <, >, <=, >=)
     else if (op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=") {
         if (left_type != right_type) {
-            report_error(func_name, "Type mismatch in comparison", node);
+            report_error(func_name,
+                         "Type mismatch in comparison (" +
+                             std::string(interner_.GetString(left_type)) + " vs " +
+                             std::string(interner_.GetString(right_type)) + ")",
+                         node);
             return kInvalidStringID;
         }
         return interner_.Intern("bool");
     }
-    // 論理演算 (and, or)
-    else if (op == "and" || op == "or") {
+    // 論理演算 (&&, ||)
+    else if (op == "&&" || op == "||") {
         StringID bool_id = interner_.Intern("bool");
         if (left_type != bool_id || right_type != bool_id) {
-            report_error(func_name, "Operands of 'and' / 'or' must be bool", node);
+            report_error(func_name, "Operands of '&&' / '||' must be bool", node);
             return kInvalidStringID;
         }
         return bool_id;
+    }
+
+    else if (op == "%") {
+        StringID int32_id = type_registry_.get_int32();
+        if (left_type != int32_id || right_type != int32_id) {
+            report_error(func_name, "Operands of '%' must be i32", node);
+            return kInvalidStringID;
+        }
+        return int32_id;
     }
 
     return kInvalidStringID;
@@ -488,13 +521,13 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
                     target_type = find_entity_own_field(*active_entity_idx_, var_name_id);
                 }
                 if (!is_valid(target_type)) {
-                    report_error(func_name, "Undefined variable: " + std::string(interner_.GetString(var_name_id)));
+                    report_error(func_name, "Undefined variable: " + std::string(interner_.GetString(var_name_id)), assign.left_node);
                     active_entity_idx_ = prev_entity;
                     continue;
                 }
             } else {
                 if (!sym->is_mutable) {
-                    report_error(func_name, "Cannot assign to immutable variable: " + std::string(interner_.GetString(var_name_id)));
+                    report_error(func_name, "Cannot assign to immutable variable: " + std::string(interner_.GetString(var_name_id)), assign.left_node);
                 }
                 target_type = sym->type_id;
             }
@@ -506,7 +539,7 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
             target_type = evaluate_index(assign.left_node, func_name);
 
         } else {
-            report_error(func_name, "Invalid assignment target");
+            report_error(func_name, "Invalid assignment target", assign.left_node);
             active_entity_idx_ = prev_entity;
             continue;
         }
@@ -515,13 +548,17 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
 
         if (op != "=") {
             if (!is_arithmetic_type(target_type)) {
-                report_error(func_name, "Compound assignment operator requires arithmetic type");
+                report_error(func_name, "Compound assignment operator requires arithmetic type", assign.op_node);
             }
         }
 
         StringID right_type = evaluate_expression(assign.right_node, func_name);
         if (is_valid(target_type) && is_valid(right_type) && target_type != right_type) {
-            report_error(func_name, "Type mismatch in assignment", assign.right_node);
+            report_error(func_name,
+                         "Type mismatch in assignment (expected " +
+                             std::string(interner_.GetString(target_type)) + ", got " +
+                             std::string(interner_.GetString(right_type)) + ")",
+                         assign.right_node);
         }
         active_entity_idx_ = prev_entity;
     }
@@ -607,7 +644,9 @@ StringID TypeChecker::evaluate_unary(TSNode node, StringID func_name) {
     }
     StringID bool_id = interner_.Intern("bool");
     if (operand_type != bool_id) {
-        report_error(func_name, "Operand of 'not' must be bool");
+        report_error(func_name,
+                     "Operand of 'not' must be bool (got " + std::string(interner_.GetString(operand_type)) + ")",
+                     operand_node);
         return kInvalidStringID;
     }
     return bool_id;
@@ -620,7 +659,7 @@ StringID TypeChecker::evaluate_call(TSNode node, StringID func_name) {
 
     auto it = function_signatures_.find(target_func_id);
     if (it == function_signatures_.end()) {
-        report_error(func_name, "Undefined function: " + std::string(interner_.GetString(target_func_id)));
+        report_error(func_name, "Undefined function: " + std::string(interner_.GetString(target_func_id)), fn_node);
         return kInvalidStringID;
     }
 
@@ -630,7 +669,11 @@ StringID TypeChecker::evaluate_call(TSNode node, StringID func_name) {
     uint32_t actual_arg_count = ts_node_named_child_count(args_node);
     uint32_t expected_arg_count = static_cast<uint32_t>(sig.parameter_types.size());
     if (actual_arg_count != expected_arg_count) {
-        report_error(func_name, "Function argument count mismatch");
+        report_error(func_name,
+                     "Function argument count mismatch (expected " +
+                         std::to_string(expected_arg_count) + ", got " +
+                         std::to_string(actual_arg_count) + ")",
+                     args_node);
         return kInvalidStringID;
     }
     // 3. 各引数の型チェック
@@ -640,7 +683,13 @@ StringID TypeChecker::evaluate_call(TSNode node, StringID func_name) {
         StringID actual_type = evaluate_expression(arg_node, func_name);
         StringID expected_type = sig.parameter_types[i];
         if (!is_valid(actual_type) || actual_type != expected_type) {
-            report_error(func_name, "Function argument type mismatch");
+            std::string msg = "Function argument type mismatch (expected " +
+                              std::string(interner_.GetString(expected_type));
+            if (is_valid(actual_type)) {
+                msg += ", got " + std::string(interner_.GetString(actual_type));
+            }
+            msg += ")";
+            report_error(func_name, msg, arg_node);
             has_error = true;
         }
     }
@@ -758,12 +807,12 @@ StringID TypeChecker::evaluate_index(TSNode node, StringID func_name) {
     }
 
     if (!is_array_type(array_type)) {
-        report_error(func_name, "Cannot index non-array type");
+        report_error(func_name, "Cannot index non-array type", array_node);
         return kInvalidStringID;
     }
 
     if (index_type != type_registry_.get_int32()) {
-        report_error(func_name, "Array index must be an integer");
+        report_error(func_name, "Array index must be an integer", index_node);
         return kInvalidStringID;
     }
 
@@ -806,9 +855,9 @@ void TypeChecker::check_loop_controls(StringID func_name, const std::vector<Loop
         std::string stmt_name = ctrl.is_break ? "break" : "continue";
 
         if (!ctrl.in_while_loop && !ctrl.in_foreach_loop) {
-            report_error(func_name, stmt_name + " statement outside of loop");
+            report_error(func_name, stmt_name + " statement outside of loop", ctrl.node);
         } else if (ctrl.in_foreach_loop && ctrl.is_break) {
-            report_error(func_name, "break is not allowed inside forEach loop");
+            report_error(func_name, "break is not allowed inside forEach loop", ctrl.node);
         }
     }
 }

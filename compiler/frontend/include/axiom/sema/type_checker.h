@@ -128,6 +128,9 @@ private:
     /// while ループの配列を一括チェック（条件式が bool 型かを確認）。
     void check_while_loops(StringID func_name, const std::vector<WhileInfo>& while_loops);
 
+    /// for ループの配列を一括チェック
+    void check_for_loops(StringID func_name, const std::vector<ForInfo>& for_loops);
+
     StringID evaluate_number(TSNode node);
 
     StringID evaluate_identifier(TSNode node, StringID func_name);

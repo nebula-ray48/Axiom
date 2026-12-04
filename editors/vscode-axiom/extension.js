@@ -206,23 +206,31 @@ class StdioLspClient {
 }
 
 let activeClient = null;
+let watchedExecutable = null;
+let watchDebounceTimer = null;
+let lifecycleQueue = Promise.resolve();
+
+function clearBinaryWatch() {
+  if (watchDebounceTimer) {
+    clearTimeout(watchDebounceTimer);
+    watchDebounceTimer = null;
+  }
+  if (watchedExecutable) {
+    fs.unwatchFile(watchedExecutable);
+    watchedExecutable = null;
+  }
+}
 
 async function activate(context) {
   const output = vscode.window.createOutputChannel('Axiom LSP');
   const diagnostics = vscode.languages.createDiagnosticCollection('axiom');
   context.subscriptions.push(output, diagnostics);
 
-  const exe = resolveLspExecutable(output);
-  output.appendLine(`[info] starting axiom-lsp: ${exe}`);
-
-  const client = new StdioLspClient(exe, output, diagnostics);
-  activeClient = client;
-
   const syncOpenDoc = (doc) => {
-    if (doc.languageId !== 'axiom' || !client.ready) {
+    if (doc.languageId !== 'axiom' || !activeClient || !activeClient.ready) {
       return;
     }
-    client.sendNotification('textDocument/didOpen', {
+    activeClient.sendNotification('textDocument/didOpen', {
       textDocument: {
         uri: doc.uri.toString(),
         languageId: 'axiom',
@@ -232,23 +240,63 @@ async function activate(context) {
     });
   };
 
-  try {
-    await client.start();
-    for (const doc of vscode.workspace.textDocuments) {
-      syncOpenDoc(doc);
+  const startClient = async (reason) => {
+    diagnostics.clear();
+    if (activeClient) {
+      await activeClient.stop();
+      activeClient = null;
     }
-  } catch (err) {
-    output.appendLine(`[warn] Axiom LSP failed to initialize: ${err.message}`);
-  }
+
+    const exe = resolveLspExecutable(output);
+    output.appendLine(`[info] starting axiom-lsp (${reason}): ${exe}`);
+
+    if (path.isAbsolute(exe) && watchedExecutable !== exe) {
+      clearBinaryWatch();
+      watchedExecutable = exe;
+      fs.watchFile(exe, { persistent: false, interval: 1500 }, (curr, prev) => {
+        if (curr.mtimeMs !== prev.mtimeMs && curr.size > 0) {
+          if (watchDebounceTimer) {
+            clearTimeout(watchDebounceTimer);
+          }
+          watchDebounceTimer = setTimeout(() => {
+            watchDebounceTimer = null;
+            restartClient('executable updated');
+          }, 300);
+        }
+      });
+    }
+
+    const client = new StdioLspClient(exe, output, diagnostics);
+    activeClient = client;
+    try {
+      await client.start();
+      for (const doc of vscode.workspace.textDocuments) {
+        syncOpenDoc(doc);
+      }
+    } catch (err) {
+      output.appendLine(`[warn] Axiom LSP failed to initialize: ${err.message}`);
+    }
+  };
+
+  const restartClient = (reason) => {
+    lifecycleQueue = lifecycleQueue.then(() => startClient(reason));
+    return lifecycleQueue;
+  };
+
+  await restartClient('initial activation');
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('axiom.restartServer', () =>
+      restartClient('manual restart')
+    ),
+
     vscode.workspace.onDidOpenTextDocument(syncOpenDoc),
 
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.document.languageId !== 'axiom' || !client.ready) {
+      if (e.document.languageId !== 'axiom' || !activeClient || !activeClient.ready) {
         return;
       }
-      client.sendNotification('textDocument/didChange', {
+      activeClient.sendNotification('textDocument/didChange', {
         textDocument: {
           uri: e.document.uri.toString(),
           version: e.document.version,
@@ -258,20 +306,20 @@ async function activate(context) {
     }),
 
     vscode.workspace.onDidSaveTextDocument((doc) => {
-      if (doc.languageId !== 'axiom' || !client.ready) {
+      if (doc.languageId !== 'axiom' || !activeClient || !activeClient.ready) {
         return;
       }
-      client.sendNotification('textDocument/didSave', {
+      activeClient.sendNotification('textDocument/didSave', {
         textDocument: { uri: doc.uri.toString() },
       });
     }),
 
     vscode.workspace.onDidCloseTextDocument((doc) => {
-      if (doc.languageId !== 'axiom' || !client.ready) {
+      if (doc.languageId !== 'axiom' || !activeClient || !activeClient.ready) {
         return;
       }
       diagnostics.delete(doc.uri);
-      client.sendNotification('textDocument/didClose', {
+      activeClient.sendNotification('textDocument/didClose', {
         textDocument: { uri: doc.uri.toString() },
       });
     }),
@@ -280,11 +328,11 @@ async function activate(context) {
       'axiom',
       {
         async provideCompletionItems(doc, position) {
-          if (!client.ready) {
+          if (!activeClient || !activeClient.ready) {
             return [];
           }
           try {
-            const res = await client.sendRequest('textDocument/completion', {
+            const res = await activeClient.sendRequest('textDocument/completion', {
               textDocument: { uri: doc.uri.toString() },
               position: { line: position.line, character: position.character },
             });
@@ -312,11 +360,11 @@ async function activate(context) {
 
     vscode.languages.registerHoverProvider('axiom', {
       async provideHover(doc, position) {
-        if (!client.ready) {
+        if (!activeClient || !activeClient.ready) {
           return null;
         }
         try {
-          const res = await client.sendRequest('textDocument/hover', {
+          const res = await activeClient.sendRequest('textDocument/hover', {
             textDocument: { uri: doc.uri.toString() },
             position: { line: position.line, character: position.character },
           });
@@ -335,6 +383,7 @@ async function activate(context) {
 }
 
 async function deactivate() {
+  clearBinaryWatch();
   if (activeClient) {
     await activeClient.stop();
     activeClient = null;

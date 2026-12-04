@@ -10,14 +10,13 @@
   "entity"
   "error"
   "forEach"
+  "for"
   "where"
   "if"
   "try"
   "return"
   "val"
   "var"
-  "and"
-  "or"
   "not"
 ] @keyword
 

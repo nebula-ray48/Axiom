@@ -16,8 +16,6 @@
   "return"
   "val"
   "var"
-  "and"
-  "or"
   "not"
 ] @keyword
 

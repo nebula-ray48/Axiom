@@ -551,22 +551,22 @@ struct BuiltinDef {
 };
 
 constexpr BuiltinDef kBuiltinFns[] = {
-    { .name = "print_i32",  .param_name = "val", .param_type = "int32" },
-    { .name = "print_f32",  .param_name = "val", .param_type = "float32" },
+    { .name = "print_i32",  .param_name = "val", .param_type = "i32" },
+    { .name = "print_f32",  .param_name = "val", .param_type = "f32" },
     { .name = "print_bool", .param_name = "val", .param_type = "bool" },
 };
 
 constexpr std::string_view kPrimitiveTypes[] = {
-    "int8", "int16", "int32", "int64",
-    "uint8", "uint16", "uint32", "uint64",
-    "float32", "float64", "bool", "string",
+    "i8", "i16", "i32", "i64",
+    "u8", "u16", "u32", "u64",
+    "f32", "f64", "bool", "string",
 };
 
 constexpr std::string_view kKeywords[] = {
     "pub", "fun", "component", "entity", "error",
     "spawn", "forEach", "where", "val", "var",
-    "if", "else", "while", "break", "continue", "return",
-    "try", "and", "or", "not", "true", "false", "soa", "aos",
+    "if", "else", "while", "for", "break", "continue", "return",
+    "try", "not", "true", "false", "soa", "aos",
 };
 
 }  // namespace
@@ -603,11 +603,42 @@ std::vector<LspDiagnostic> LanguageService::analyze_diagnostics(std::string_view
             }
 
             if (ts_node_is_error(cur)) {
+                std::string snippet(node_text(source, cur));
+                for (size_t k = 0; k < snippet.size(); ++k) {
+                    if (snippet[k] == '\n' || snippet[k] == '\r' || snippet[k] == '\t') {
+                        snippet[k] = ' ';
+                    }
+                }
+                while (!snippet.empty() && snippet.front() == ' ') {
+                    snippet.erase(snippet.begin());
+                }
+                while (!snippet.empty() && snippet.back() == ' ') {
+                    snippet.pop_back();
+                }
+                constexpr size_t kMaxSnippet = 24;
+                if (snippet.size() > kMaxSnippet) {
+                    snippet.resize(kMaxSnippet);
+                    snippet += "...";
+                }
+
+                std::string msg = snippet.empty()
+                    ? std::string("Syntax error")
+                    : ("Syntax error near '" + snippet + "'");
+
+                TSNode parent = ts_node_parent(cur);
+                if (!ts_node_is_null(parent)) {
+                    const std::string_view ptype = ts_node_type(parent);
+                    if (ptype != "source_file" && ptype != "block") {
+                        msg += " in ";
+                        msg += ptype;
+                    }
+                }
+
                 out.push_back(LspDiagnostic{
                     .range    = ts_points_to_lsp_range(source, ts_node_start_point(cur), ts_node_end_point(cur)),
                     .severity = 1,
                     .source   = "axiom",
-                    .message  = "Syntax error",
+                    .message  = std::move(msg),
                 });
                 continue;
             }

@@ -15,8 +15,8 @@ module.exports = grammar({
             'multiply',    // 乗除: * , /
             'add',         // 加減: + , -
             'compare',     // 比較: < , <= , ==
-            'and',         // 論理積: and
-            'or',          // 論理和: or
+            'and',         // 論理積: &&
+            'or',          // 論理和: ||
             'assignment'   // 左辺 = 右辺
         ]
     ],
@@ -42,7 +42,7 @@ module.exports = grammar({
     function_declaration: $ => seq(
       optional('pub'), 'fun', field('name', $.identifier),
         '(', field('parameters', optional($.parameter_list)), ')',
-      optional(seq('->', field('return_type', $._type_expression))),
+      optional(seq('->', field('return_type', choice('void', $._type_expression)))),
       field('body', $.block)
     ),
 
@@ -66,6 +66,7 @@ module.exports = grammar({
         $.spawn_statement,
         $.if_statement,
         $.while_statement,
+        $.for_statement,
         $.break_statement,
         $.continue_statement,
         $.return_statement,
@@ -118,6 +119,15 @@ module.exports = grammar({
 
         break_statement: $ => seq('break', ';'),
         continue_statement: $ => seq('continue', ';'),
+
+        for_statement: $ => seq(
+            'for', '(',
+            field('init', optional(choice($.variable_declaration, seq($._expression, ';')))),
+            field('condition', optional($._expression)), ';',
+            field('update', optional($._expression)),
+            ')',
+            field('body', $.block)
+        ),
 
     return_statement: $ => seq('return', optional($._expression), ';'),
 
@@ -194,20 +204,20 @@ module.exports = grammar({
     try_expression: $ => prec('try', seq('try', $._expression)),
 
     binary_expression: $ => choice(
-      prec.left('or', seq($._expression, 'or', $._expression)),
-      prec.left('and', seq($._expression, 'and', $._expression)),
+      prec.left('or', seq($._expression, '||', $._expression)),
+      prec.left('and', seq($._expression, '&&', $._expression)),
       prec.left('compare', seq($._expression, choice('<', '<=', '>', '>=', '==', '!='), $._expression)),
       prec.left('add', seq($._expression, choice('+', '-'), $._expression)),
-      prec.left('multiply', seq($._expression, choice('*', '/'), $._expression))
+      prec.left('multiply', seq($._expression, choice('*', '/', '%'), $._expression))
     ),
 
     unary_expression: $ => prec('not', seq('not', $._expression)),
 
     // --- 組み込み型と識別子の厳格化 ---
       primitive_type: $ => choice(
-          'int8', 'int16', 'int32', 'int64',
-          'uint8', 'uint16', 'uint32', 'uint64',
-          'float32', 'float64',
+          'i8', 'i16', 'i32', 'i64',
+          'u8', 'u16', 'u32', 'u64',
+          'f32', 'f64',
           'bool',
           'string'
       ),

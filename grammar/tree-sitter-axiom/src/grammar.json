@@ -267,8 +267,17 @@
                   "type": "FIELD",
                   "name": "return_type",
                   "content": {
-                    "type": "SYMBOL",
-                    "name": "_type_expression"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "void"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "_type_expression"
+                      }
+                    ]
                   }
                 }
               ]
@@ -482,6 +491,10 @@
         {
           "type": "SYMBOL",
           "name": "while_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "for_statement"
         },
         {
           "type": "SYMBOL",
@@ -778,6 +791,101 @@
         {
           "type": "STRING",
           "value": ";"
+        }
+      ]
+    },
+    "for_statement": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "for"
+        },
+        {
+          "type": "STRING",
+          "value": "("
+        },
+        {
+          "type": "FIELD",
+          "name": "init",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "variable_declaration"
+                  },
+                  {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "SYMBOL",
+                        "name": "_expression"
+                      },
+                      {
+                        "type": "STRING",
+                        "value": ";"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "condition",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_expression"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ";"
+        },
+        {
+          "type": "FIELD",
+          "name": "update",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_expression"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ")"
+        },
+        {
+          "type": "FIELD",
+          "name": "body",
+          "content": {
+            "type": "SYMBOL",
+            "name": "block"
+          }
         }
       ]
     },
@@ -1262,7 +1370,7 @@
               },
               {
                 "type": "STRING",
-                "value": "or"
+                "value": "||"
               },
               {
                 "type": "SYMBOL",
@@ -1283,7 +1391,7 @@
               },
               {
                 "type": "STRING",
-                "value": "and"
+                "value": "&&"
               },
               {
                 "type": "SYMBOL",
@@ -1388,6 +1496,10 @@
                   {
                     "type": "STRING",
                     "value": "/"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "%"
                   }
                 ]
               },
@@ -1422,43 +1534,43 @@
       "members": [
         {
           "type": "STRING",
-          "value": "int8"
+          "value": "i8"
         },
         {
           "type": "STRING",
-          "value": "int16"
+          "value": "i16"
         },
         {
           "type": "STRING",
-          "value": "int32"
+          "value": "i32"
         },
         {
           "type": "STRING",
-          "value": "int64"
+          "value": "i64"
         },
         {
           "type": "STRING",
-          "value": "uint8"
+          "value": "u8"
         },
         {
           "type": "STRING",
-          "value": "uint16"
+          "value": "u16"
         },
         {
           "type": "STRING",
-          "value": "uint32"
+          "value": "u32"
         },
         {
           "type": "STRING",
-          "value": "uint64"
+          "value": "u64"
         },
         {
           "type": "STRING",
-          "value": "float32"
+          "value": "f32"
         },
         {
           "type": "STRING",
-          "value": "float64"
+          "value": "f64"
         },
         {
           "type": "STRING",
