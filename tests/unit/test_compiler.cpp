@@ -2264,4 +2264,56 @@ TEST(TypeCheckerTest, ModuloInt32OnlyAndTypeMismatch) {
     ts_parser_delete(parser);
 }
 
+TEST(TypeCheckerTest, ForLoopValidAndDiagnosticLocations) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        fun sum_loop() -> i32 {
+            var acc: i32 = 0;
+            for (var i: i32 = 0; i < 6; i += 1) {
+                if i % 2 == 1 {
+                    continue;
+                }
+                if i == 4 {
+                    break;
+                }
+                acc += i;
+            }
+            return acc;
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source, analyzer.get_functions(), registry, interner);
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        fun bad_for() -> void {
+            for (var i: i32 = 0; i + 1; i += 1) {
+            }
+            continue;
+        }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source, bad_analyzer.get_functions(), registry, interner);
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_EQ(bad_checker.get_errors().size(), 2U);
+    EXPECT_NE(bad_checker.get_errors()[0].message.find("For condition must be bool"), std::string::npos);
+    EXPECT_NE(bad_checker.get_errors()[1].message.find("continue statement outside of loop"), std::string::npos);
+    EXPECT_TRUE(bad_checker.get_errors()[1].location.is_valid());
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
 

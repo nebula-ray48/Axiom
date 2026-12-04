@@ -66,6 +66,7 @@ module.exports = grammar({
         $.spawn_statement,
         $.if_statement,
         $.while_statement,
+        $.for_statement,
         $.break_statement,
         $.continue_statement,
         $.return_statement,

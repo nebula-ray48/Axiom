@@ -26,6 +26,7 @@ enable_testing()
 
 add_subdirectory(compiler)
 add_subdirectory(lsp)
+add_subdirectory(tools)
 add_subdirectory(tests)
 # TODO stdlib は実装時に追加する
 

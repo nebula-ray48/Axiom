@@ -42,20 +42,17 @@ pub fun sum_even_weights(limit: i32) -> f32 {
     scores[1] += 5;            // 配列要素への複合代入 (25)
 
     var total: f32 = 0.0;
-    var i: i32 = 0;
 
     // 短絡評価: i < 4 && ... により範囲外アクセスを防止
-    while i < 4 && scores[i] > 0 {
+    for (var i: i32 = 0; i < 4 && scores[i] > 0; i += 1) {
         if i % 2 == 1 {
             total += weights[1];
-            i += 1;
             continue;
         }
         total += weights[0];
         if i >= limit {
             break;
         }
-        i += 1;
     }
 
     return total;

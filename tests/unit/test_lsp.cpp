@@ -295,5 +295,16 @@ TEST(LspDiagnosticsTest, AcceptsShortPrimitiveTypesAndVoidReturn) {
     EXPECT_TRUE(diags.empty());
 }
 
+TEST(LspDiagnosticsTest, ReportsContextualSyntaxErrorAndForKeyword) {
+    constexpr std::string_view bad_src = "fun main() -> i32 {\n    for i < 4 {\n    }\n    return 0;\n}\n";
+    const auto                   diags   = LanguageService::analyze_diagnostics(bad_src);
+    ASSERT_FALSE(diags.empty());
+    EXPECT_NE(diags[0].message.find("Syntax error near"), std::string::npos);
+
+    constexpr std::string_view valid_src = "fun main() -> i32 {\n    \n    return 0;\n}\n";
+    const auto                   items     = LanguageService::complete(valid_src, 1, 4);
+    EXPECT_TRUE(has_completion_label(items, "for"));
+}
+
 }  // namespace
 }  // namespace axiom::lsp
