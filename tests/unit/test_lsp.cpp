@@ -275,18 +275,15 @@ TEST(LspServerTest, FullStdioSessionLifecycle) {
 
 TEST(LspDiagnosticsTest, AcceptsShortPrimitiveTypesAndVoidReturn) {
     constexpr std::string_view src = R"(
-        component Position { x: f32, y: f32, }
-        entity Monster { Position, hp: i32, is_active: bool, }
         pub fun step(dt: f32, tick: i32) -> void {
-            forEach Monster where is_active {
-                Position.x += dt;
-                if tick % 2 == 0 {
-                    hp -= 10;
+            var acc: f32 = 0.0;
+            for (var i: i32 = 0; i < 4; i += 1) {
+                if (tick + i) % 2 == 0 {
+                    acc += dt;
                 }
             }
         }
         fun main() -> i32 {
-            spawn Monster { Position.x = 1.0, Position.y = 2.0, hp = 50, is_active = true };
             step(1.0, 2);
             return 0;
         }
