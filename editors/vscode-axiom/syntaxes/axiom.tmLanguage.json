@@ -32,7 +32,7 @@
         },
         {
           "name": "keyword.operator.logical.axiom",
-          "match": "\\b(not)\\b"
+          "match": "\\b(not|as)\\b"
         },
         {
           "name": "constant.language.boolean.axiom",

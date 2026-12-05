@@ -615,8 +615,11 @@ StringID TypeChecker::evaluate_expression(TSNode expr_node, StringID func_name) 
         return evaluate_binary(expr_node, func_name);
     }
     else if (node_type == "unary_expression") {
-        // 単項演算 (例: not is_active)
+        // 単項演算 (例: not is_active, -x)
         return evaluate_unary(expr_node, func_name);
+    } else if (node_type == "cast_expression") {
+        // 明示的型キャスト (例: x as f32)
+        return evaluate_cast(expr_node, func_name);
     } else if (node_type == "call_expression") {
         return evaluate_call(expr_node, func_name);
     } else if (node_type == "member_expression") {
@@ -636,12 +639,26 @@ StringID TypeChecker::evaluate_expression(TSNode expr_node, StringID func_name) 
 }
 
 StringID TypeChecker::evaluate_unary(TSNode node, StringID func_name) {
-    // unary_expression は [ "not", オペランド ]
-    TSNode operand_node = ts_node_child(node, 1);
-    StringID operand_type = evaluate_expression(operand_node, func_name);
+    // unary_expression は [ "not" | "-", オペランド ]
+    TSNode           op_node      = ts_node_child(node, 0);
+    std::string_view op_text      = get_node_text(op_node);
+    TSNode           operand_node = ts_node_child(node, 1);
+    StringID         operand_type = evaluate_expression(operand_node, func_name);
     if (!is_valid(operand_type)) {
         return kInvalidStringID;
     }
+
+    if (op_text == "-") {
+        if (!is_arithmetic_type(operand_type)) {
+            report_error(func_name,
+                         "Operand of unary '-' must be i32 or f32 (got " +
+                             std::string(interner_.GetString(operand_type)) + ")",
+                         operand_node);
+            return kInvalidStringID;
+        }
+        return operand_type;
+    }
+
     StringID bool_id = interner_.Intern("bool");
     if (operand_type != bool_id) {
         report_error(func_name,
@@ -650,6 +667,36 @@ StringID TypeChecker::evaluate_unary(TSNode node, StringID func_name) {
         return kInvalidStringID;
     }
     return bool_id;
+}
+
+StringID TypeChecker::evaluate_cast(TSNode node, StringID func_name) {
+    TSNode value_node = ts_node_child_by_field_name(node, "value", 5);
+    TSNode type_node  = ts_node_child_by_field_name(node, "type", 4);
+
+    StringID src_type = evaluate_expression(value_node, func_name);
+    StringID dst_type = get_node_string_id(type_node);
+
+    if (!is_valid(src_type) || !is_valid(dst_type)) {
+        return kInvalidStringID;
+    }
+
+    if (!type_registry_.is_builtin(dst_type)) {
+        report_error(func_name,
+                     "Unknown cast target type: " + std::string(interner_.GetString(dst_type)),
+                     type_node);
+        return kInvalidStringID;
+    }
+
+    if (!is_arithmetic_type(src_type) || !is_arithmetic_type(dst_type)) {
+        report_error(func_name,
+                     "Unsupported cast from " + std::string(interner_.GetString(src_type)) +
+                         " to " + std::string(interner_.GetString(dst_type)) +
+                         " (only i32 <-> f32 is supported)",
+                     node);
+        return kInvalidStringID;
+    }
+
+    return dst_type;
 }
 
 StringID TypeChecker::evaluate_call(TSNode node, StringID func_name) {

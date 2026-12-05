@@ -11,7 +11,8 @@ module.exports = grammar({
             'member',      // Position.x のようなドット参照
             'call',        // 関数呼び出し: foo()
             'try',         // try 式
-            'not',         // 単項演算: not x
+            'not',         // 単項演算: not x, -x
+            'cast',        // 型キャスト: x as f32
             'multiply',    // 乗除: * , /
             'add',         // 加減: + , -
             'compare',     // 比較: < , <= , ==
@@ -137,6 +138,7 @@ module.exports = grammar({
       $.assignment_expression,
       $.binary_expression,
       $.unary_expression,
+      $.cast_expression,
           $.parenthesized_expression,
       $.try_expression,
         $.call_expression,
@@ -211,7 +213,13 @@ module.exports = grammar({
       prec.left('multiply', seq($._expression, choice('*', '/', '%'), $._expression))
     ),
 
-    unary_expression: $ => prec('not', seq('not', $._expression)),
+    unary_expression: $ => prec('not', seq(choice('not', '-'), $._expression)),
+
+    cast_expression: $ => prec.left('cast', seq(
+      field('value', $._expression),
+      'as',
+      field('type', $._type)
+    )),
 
     // --- 組み込み型と識別子の厳格化 ---
       primitive_type: $ => choice(

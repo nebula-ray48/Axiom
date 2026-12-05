@@ -109,6 +109,8 @@ fun main() -> i32 {
         print_f32(Velocity.vx);
         print_i32(hp);
         print_bool(is_active);
+        print_f32(-(5 as f32));
+        print_i32(-(3.9 as i32));
         if is_active {
             alive_count += 1;
         }

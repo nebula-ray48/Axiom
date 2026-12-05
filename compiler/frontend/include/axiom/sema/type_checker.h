@@ -143,6 +143,8 @@ private:
 
     StringID evaluate_unary(TSNode node, StringID func_name);
 
+    StringID evaluate_cast(TSNode node, StringID func_name);
+
     /// 式の型評価
     StringID evaluate_expression(TSNode expr_node, StringID func_name);
 

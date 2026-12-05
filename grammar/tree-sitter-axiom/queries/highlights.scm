@@ -17,6 +17,7 @@
   "return"
   "val"
   "var"
+  "as"
   "not"
 ] @keyword
 
