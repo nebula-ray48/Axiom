@@ -62,21 +62,31 @@ void TypeChecker::report_error(StringID func_id, std::string_view message, TSNod
 }
 
 void TypeChecker::register_builtin_functions() {
-    struct BuiltinUnaryDef {
-        std::string_view name;
-        StringID         param_type;
+    const StringID void_id = type_registry_.get_void();
+    const StringID i32_id  = type_registry_.get_int32();
+    const StringID f32_id  = type_registry_.get_float32();
+    const StringID bool_id = type_registry_.get_bool();
+
+    auto register_fn = [&](std::string_view name, StringID ret, std::initializer_list<StringID> params) {
+        function_signatures_[interner_.Intern(name)] = TypeRegistry::FunctionSignature{
+            .return_type_id  = ret,
+            .parameter_types = std::vector<StringID>(params),
+        };
     };
 
-    const StringID        void_id   = type_registry_.get_void();
-    const BuiltinUnaryDef builtins[] = {
-        { .name = "print_i32",  .param_type = type_registry_.get_int32() },
-        { .name = "print_f32",  .param_type = type_registry_.get_float32() },
-        { .name = "print_bool", .param_type = type_registry_.get_bool() },
-    };
+    register_fn("print_i32",  void_id, { i32_id });
+    register_fn("print_f32",  void_id, { f32_id });
+    register_fn("print_bool", void_id, { bool_id });
 
-    for (const auto & builtin : builtins) {
-        function_signatures_[interner_.Intern(builtin.name)] = TypeRegistry::FunctionSignature{ .return_type_id = void_id, .parameter_types = { builtin.param_type } };
-    }
+    register_fn("abs_i32",   i32_id, { i32_id });
+    register_fn("abs_f32",   f32_id, { f32_id });
+    register_fn("min_i32",   i32_id, { i32_id, i32_id });
+    register_fn("min_f32",   f32_id, { f32_id, f32_id });
+    register_fn("max_i32",   i32_id, { i32_id, i32_id });
+    register_fn("max_f32",   f32_id, { f32_id, f32_id });
+    register_fn("clamp_i32", i32_id, { i32_id, i32_id, i32_id });
+    register_fn("clamp_f32", f32_id, { f32_id, f32_id, f32_id });
+    register_fn("sqrt_f32",  f32_id, { f32_id });
 }
 
 void TypeChecker::register_function_signature(const FunctionInfo& func) {

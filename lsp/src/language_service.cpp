@@ -546,15 +546,34 @@ void populate_component_registry(const FileSymbolIndex& index,
 
 struct BuiltinDef {
     std::string_view name;
-    std::string_view param_name;
-    std::string_view param_type;
+    std::string_view params;
+    std::string_view return_type;
 };
 
 constexpr BuiltinDef kBuiltinFns[] = {
-    { .name = "print_i32",  .param_name = "val", .param_type = "i32" },
-    { .name = "print_f32",  .param_name = "val", .param_type = "f32" },
-    { .name = "print_bool", .param_name = "val", .param_type = "bool" },
+    { .name = "print_i32",  .params = "val: i32",                   .return_type = "void" },
+    { .name = "print_f32",  .params = "val: f32",                   .return_type = "void" },
+    { .name = "print_bool", .params = "val: bool",                  .return_type = "void" },
+    { .name = "abs_i32",    .params = "x: i32",                     .return_type = "i32" },
+    { .name = "abs_f32",    .params = "x: f32",                     .return_type = "f32" },
+    { .name = "min_i32",    .params = "a: i32, b: i32",             .return_type = "i32" },
+    { .name = "min_f32",    .params = "a: f32, b: f32",             .return_type = "f32" },
+    { .name = "max_i32",    .params = "a: i32, b: i32",             .return_type = "i32" },
+    { .name = "max_f32",    .params = "a: f32, b: f32",             .return_type = "f32" },
+    { .name = "clamp_i32",  .params = "x: i32, lo: i32, hi: i32",   .return_type = "i32" },
+    { .name = "clamp_f32",  .params = "x: f32, lo: f32, hi: f32",   .return_type = "f32" },
+    { .name = "sqrt_f32",   .params = "x: f32",                     .return_type = "f32" },
 };
+
+inline std::string format_builtin_signature(const BuiltinDef& fn) {
+    std::string sig = "fun ";
+    sig += fn.name;
+    sig += "(";
+    sig += fn.params;
+    sig += ") -> ";
+    sig += fn.return_type;
+    return sig;
+}
 
 constexpr std::string_view kPrimitiveTypes[] = {
     "i8", "i16", "i32", "i64",
@@ -817,14 +836,7 @@ std::vector<LspCompletionItem> LanguageService::complete(std::string_view source
     }
 
     for (size_t i = 0; i < std::size(kBuiltinFns); ++i) {
-        std::string sig = "fun ";
-        sig += kBuiltinFns[i].name;
-        sig += "(";
-        sig += kBuiltinFns[i].param_name;
-        sig += ": ";
-        sig += kBuiltinFns[i].param_type;
-        sig += ") -> void";
-        push_item(std::string(kBuiltinFns[i].name), kKindFunction, std::move(sig), "2_");
+        push_item(std::string(kBuiltinFns[i].name), kKindFunction, format_builtin_signature(kBuiltinFns[i]), "2_");
     }
 
     for (size_t i = 0; i < symbol_idx.components.size(); ++i) {
@@ -971,14 +983,7 @@ std::optional<LspHover> LanguageService::hover(std::string_view source,
 
     for (size_t i = 0; i < std::size(kBuiltinFns); ++i) {
         if (kBuiltinFns[i].name == word) {
-            std::string sig = "fun ";
-            sig += kBuiltinFns[i].name;
-            sig += "(";
-            sig += kBuiltinFns[i].param_name;
-            sig += ": ";
-            sig += kBuiltinFns[i].param_type;
-            sig += ") -> void";
-            return LspHover{ .markdown = "```axiom\n" + sig + "\n```", .range = word_range };
+            return LspHover{ .markdown = "```axiom\n" + format_builtin_signature(kBuiltinFns[i]) + "\n```", .range = word_range };
         }
     }
 
