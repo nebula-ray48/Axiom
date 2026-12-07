@@ -28,7 +28,7 @@
         },
         {
           "name": "keyword.declaration.axiom",
-          "match": "\\b(pub|fun|component|entity|error|val|var|soa|aos)\\b"
+          "match": "\\b(pub|fun|component|entity|struct|error|val|var|soa|aos)\\b"
         },
         {
           "name": "keyword.operator.logical.axiom",

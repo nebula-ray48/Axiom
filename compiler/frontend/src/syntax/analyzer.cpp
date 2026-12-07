@@ -52,6 +52,8 @@ void Analyzer::analyze_root(TSNode root_node) {
                 entity_names_.push_back(entity_id);
                 analyze_entity(child);
             }
+        } else if (type == "struct_declaration") {
+            analyze_struct(child);
         }
     }
 }
@@ -435,6 +437,34 @@ void Analyzer::analyze_entity(TSNode entity_node) {
     entity_registry_.comp_counts.push_back(comp_count);
     entity_registry_.field_starts.push_back(field_start);
     entity_registry_.field_counts.push_back(field_count);
+}
+
+void Analyzer::analyze_struct(TSNode struct_node) {
+    TSNode   name_node = ts_node_child_by_field_name(struct_node, "name", 4);
+    StringID struct_id = get_node_string_id(name_node);
+    if (!is_valid(struct_id)) {
+        return;
+    }
+
+    StructInfo info;
+    info.name_id = struct_id;
+    info.node    = struct_node;
+
+    uint32_t count = ts_node_named_child_count(struct_node);
+    for (uint32_t i = 0; i < count; ++i) {
+        TSNode           child      = ts_node_named_child(struct_node, i);
+        std::string_view child_type = ts_node_type(child);
+        if (child_type == "field_definition") {
+            TSNode f_name_node = ts_node_child_by_field_name(child, "name", 4);
+            TSNode f_type_node = ts_node_child_by_field_name(child, "type", 4);
+            info.fields.push_back(StructFieldInfo{
+                .name_id = get_node_string_id(f_name_node),
+                .type_id = get_node_string_id(f_type_node),
+            });
+        }
+    }
+
+    structs_.push_back(std::move(info));
 }
 
 void Analyzer::analyze_spawn(TSNode spawn_node, FunctionInfo& current_func) {

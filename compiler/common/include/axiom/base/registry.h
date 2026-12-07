@@ -184,4 +184,17 @@ struct FunctionInfo {
     std::vector<LoopControlInfo> loop_controls;  // 関数内の break / continue 一覧
 };
 
+/// struct のフィールド 1 つ分の情報
+struct StructFieldInfo {
+    StringID name_id { kInvalidStringID };
+    StringID type_id { kInvalidStringID };
+};
+
+/// 値型 struct 宣言 1 つ分の情報
+struct StructInfo {
+    StringID                     name_id { kInvalidStringID };
+    std::vector<StructFieldInfo> fields;
+    TSNode                       node {};
+};
+
 } // namespace axiom

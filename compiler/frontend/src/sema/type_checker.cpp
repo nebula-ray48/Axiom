@@ -39,14 +39,16 @@ TypeChecker::TypeChecker(std::string_view source_code,
                          StringInterner& interner,
                          const ComponentRegistry_DOD& comp_registry,
                          const std::vector<StringID>& entity_names,
-                         const EntityRegistry_DOD& entity_registry)
+                         const EntityRegistry_DOD& entity_registry,
+                         const std::vector<StructInfo>& structs)
     : source_(source_code),
       functions_(functions),
       type_registry_(type_registry),
       interner_(interner),
       comp_registry_(comp_registry),
       entity_names_(entity_names),
-      entity_registry_(entity_registry) {}
+      entity_registry_(entity_registry),
+      structs_(structs) {}
 
 
 /// エラーを errors_ に追記する内部ユーティリティ。
@@ -109,9 +111,37 @@ void TypeChecker::register_function_signature(const FunctionInfo& func) {
 
 }
 
+void TypeChecker::register_structs() {
+    for (size_t i = 0; i < structs_.size(); ++i) {
+        const StructInfo& s = structs_[i];
+        if (type_registry_.is_known_type(s.name_id)) {
+            report_error(s.name_id, "Duplicate struct or type declaration", s.node);
+            continue;
+        }
+        for (size_t j = 0; j < s.fields.size(); ++j) {
+            const StructFieldInfo& f = s.fields[j];
+            if (!type_registry_.is_builtin(f.type_id) || f.type_id == type_registry_.get_void()) {
+                report_error(s.name_id,
+                             "Unknown or unsupported struct field type: " + std::string(interner_.GetString(f.type_id)),
+                             s.node);
+            }
+            for (size_t k = 0; k < j; ++k) {
+                if (s.fields[k].name_id == f.name_id) {
+                    report_error(s.name_id,
+                                 "Duplicate struct field name: " + std::string(interner_.GetString(f.name_id)),
+                                 s.node);
+                    break;
+                }
+            }
+        }
+        type_registry_.register_user_type(s.name_id);
+    }
+}
+
 /// 全関数を型検査する。エラーが1つもなければ true を返す。
 bool TypeChecker::check_all() {
     register_builtin_functions();
+    register_structs();
 
     for (const auto& func : functions_) {
         register_function_signature(func);
@@ -205,8 +235,8 @@ void TypeChecker::check_variables(StringID func_name, const std::vector<Variable
         StringID final_type = var.type_id;
 
         if (var.has_explicit_type()) {
-            // 組み込み型か、配列型であれば有効な型とする
-            bool is_valid_type = type_registry_.is_builtin(var.type_id) || is_array_type(var.type_id);
+            // 組み込み型、struct型、配列型であれば有効な型とする
+            bool is_valid_type = type_registry_.is_known_type(var.type_id) || is_array_type(var.type_id);
             if (!is_valid_type) {
                 report_error(func_name, "Unknown variable type");
             } else if (is_valid(expr_type)) {
@@ -543,6 +573,15 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
             }
 
         } else if (left_kind == "member_expression") {
+            TSNode   obj_node = ts_node_child_by_field_name(assign.left_node, "object", 6);
+            StringID obj_id   = get_node_string_id(obj_node);
+            const Symbol* sym = symbol_table_.lookup_symbol(obj_id);
+            if (sym != nullptr && find_struct(sym->type_id) != nullptr && !sym->is_mutable) {
+                report_error(func_name,
+                             "Cannot assign to field of immutable struct variable: " +
+                                 std::string(interner_.GetString(obj_id)),
+                             assign.left_node);
+            }
             target_type = evaluate_member(assign.left_node, func_name);
 
         } else if (left_kind == "index_expression") {
@@ -634,6 +673,8 @@ StringID TypeChecker::evaluate_expression(TSNode expr_node, StringID func_name) 
         return evaluate_call(expr_node, func_name);
     } else if (node_type == "member_expression") {
         return evaluate_member(expr_node, func_name);
+    } else if (node_type == "struct_literal") {
+        return evaluate_struct_literal(expr_node, func_name);
     } else if (node_type == "array_literal") {
         return evaluate_array_literal(expr_node, func_name);
     } else if (node_type == "index_expression") {
@@ -757,6 +798,85 @@ StringID TypeChecker::evaluate_call(TSNode node, StringID func_name) {
     return sig.return_type_id;
 };
 
+const StructInfo* TypeChecker::find_struct(StringID name_id) const {
+    for (size_t i = 0; i < structs_.size(); ++i) {
+        if (structs_[i].name_id == name_id) {
+            return &structs_[i];
+        }
+    }
+    return nullptr;
+}
+
+StringID TypeChecker::evaluate_struct_literal(TSNode node, StringID func_name) {
+    TSNode   type_node = ts_node_child_by_field_name(node, "type", 4);
+    StringID struct_id = get_node_string_id(type_node);
+    const StructInfo* struct_info = find_struct(struct_id);
+    if (struct_info == nullptr) {
+        report_error(func_name, "Undefined struct: " + std::string(interner_.GetString(struct_id)), type_node);
+        return kInvalidStringID;
+    }
+
+    const size_t field_count = struct_info->fields.size();
+    std::vector<uint8_t> initialized(field_count, 0);
+    bool has_error = false;
+
+    uint32_t child_count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < child_count; ++i) {
+        TSNode child = ts_node_named_child(node, i);
+        if (std::string_view(ts_node_type(child)) != "struct_field_init") {
+            continue;
+        }
+        TSNode   f_name_node = ts_node_child_by_field_name(child, "name", 4);
+        TSNode   f_val_node  = ts_node_child_by_field_name(child, "value", 5);
+        StringID f_name_id   = get_node_string_id(f_name_node);
+        StringID val_type    = evaluate_expression(f_val_node, func_name);
+
+        size_t found_idx = field_count;
+        for (size_t f = 0; f < field_count; ++f) {
+            if (struct_info->fields[f].name_id == f_name_id) {
+                found_idx = f;
+                break;
+            }
+        }
+        if (found_idx == field_count) {
+            report_error(func_name,
+                         "Unknown struct field: " + std::string(interner_.GetString(f_name_id)),
+                         f_name_node);
+            has_error = true;
+            continue;
+        }
+        if (initialized[found_idx] != 0) {
+            report_error(func_name,
+                         "Duplicate struct field initializer: " + std::string(interner_.GetString(f_name_id)),
+                         f_name_node);
+            has_error = true;
+            continue;
+        }
+        initialized[found_idx] = 1;
+        StringID expected_type = struct_info->fields[found_idx].type_id;
+        if (is_valid(val_type) && val_type != expected_type) {
+            report_error(func_name,
+                         "Struct field type mismatch (expected " +
+                             std::string(interner_.GetString(expected_type)) + ", got " +
+                             std::string(interner_.GetString(val_type)) + ")",
+                         f_val_node);
+            has_error = true;
+        }
+    }
+
+    for (size_t f = 0; f < field_count; ++f) {
+        if (initialized[f] == 0) {
+            report_error(func_name,
+                         "Missing struct field initializer: " +
+                             std::string(interner_.GetString(struct_info->fields[f].name_id)),
+                         node);
+            has_error = true;
+        }
+    }
+
+    return has_error ? kInvalidStringID : struct_id;
+}
+
 std::optional<uint32_t> TypeChecker::find_component(StringID name_id) const {
 #if defined(AXIOM_HAS_PRIVATE_CORE)
     for (uint32_t i = 0; i < comp_registry_.names.size(); ++i) {
@@ -772,13 +892,34 @@ std::optional<uint32_t> TypeChecker::find_component(StringID name_id) const {
 }
 
 StringID TypeChecker::evaluate_member(TSNode node, StringID func_name) {
-#if defined(AXIOM_HAS_PRIVATE_CORE)
     TSNode obj_node = ts_node_child_by_field_name(node, "object", 6);
     TSNode prop_node = ts_node_child_by_field_name(node, "property", 8);
 
     StringID target_obj_id = get_node_string_id(obj_node);
     StringID target_prop_id = get_node_string_id(prop_node);
 
+    StringID local_type_id = symbol_table_.lookup(target_obj_id);
+    if (is_valid(local_type_id)) {
+        const StructInfo* struct_info = find_struct(local_type_id);
+        if (struct_info == nullptr) {
+            report_error(func_name,
+                         "Member access on non-struct variable: " +
+                             std::string(interner_.GetString(target_obj_id)),
+                         obj_node);
+            return kInvalidStringID;
+        }
+        for (const auto& f : struct_info->fields) {
+            if (f.name_id == target_prop_id) {
+                return f.type_id;
+            }
+        }
+        report_error(func_name,
+                     "Field not found: " + std::string(interner_.GetString(target_prop_id)),
+                     prop_node);
+        return kInvalidStringID;
+    }
+
+#if defined(AXIOM_HAS_PRIVATE_CORE)
     auto comp_idx = find_component(target_obj_id);
 
     if (!comp_idx) {

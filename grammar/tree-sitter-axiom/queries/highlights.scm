@@ -8,6 +8,7 @@
   "fun"
   "component"
   "entity"
+  "struct"
   "error"
   "forEach"
   "for"

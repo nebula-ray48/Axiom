@@ -28,6 +28,7 @@ module.exports = grammar({
     _declaration: $ => choice(
       $.component_declaration,
       $.entity_declaration,
+      $.struct_declaration,
       $.error_declaration,
       $.function_declaration,
       $.variable_declaration
@@ -36,6 +37,7 @@ module.exports = grammar({
     // --- データ構造 ---
     component_declaration: $ => seq('component', field('name', $.type_identifier), '{', repeat($.field_definition), '}'),
     entity_declaration: $ => seq('entity', field('name', $.type_identifier), '{', repeat(choice(seq($.type_identifier, ','), $.field_definition)), '}'),
+    struct_declaration: $ => seq('struct', field('name', $.type_identifier), '{', repeat($.field_definition), '}'),
     error_declaration: $ => seq('error', field('name', $.type_identifier), '{', repeat(seq($.type_identifier, optional(','))), '}'),
     field_definition: $ => seq(field('name', $.identifier), ':', field('type', $._type), optional(',')),
 
@@ -142,6 +144,7 @@ module.exports = grammar({
           $.parenthesized_expression,
       $.try_expression,
         $.call_expression,
+          $.struct_literal,
           $.array_literal,
           $.index_expression,
           $.identifier,
@@ -185,6 +188,23 @@ module.exports = grammar({
           field('length', $.number),
           ']'
       ),
+      // 構造体リテラル: Vec2 { x: 1.0, y: 2.0 }
+      struct_field_init: $ => seq(
+          field('name', $.identifier),
+          ':',
+          field('value', $._expression)
+      ),
+      struct_literal: $ => prec('call', seq(
+          field('type', $.type_identifier),
+          '{',
+          optional(seq(
+              $.struct_field_init,
+              repeat(seq(',', $.struct_field_init)),
+              optional(',')
+          )),
+          '}'
+      )),
+
       // 配列リテラル: [1, 2, 3]
       array_literal: $ => seq(
           '[',

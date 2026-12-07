@@ -234,7 +234,8 @@ int main(int argc, char* argv[]) {
                                interner,
                                comp_registry,
                                analyzer.get_entities(),
-                               analyzer.get_entity_registry());
+                               analyzer.get_entity_registry(),
+                               analyzer.get_structs());
 
     if (!checker.check_all()) {
         bool use_color = IS_TTY(stderr);

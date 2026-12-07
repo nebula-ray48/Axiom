@@ -61,7 +61,8 @@ public:
                 StringInterner&                  interner,
                 const ComponentRegistry_DOD&     comp_registry   = kEmptyComponentRegistry,
                 const std::vector<StringID>&     entity_names    = kEmptyEntities,
-                const EntityRegistry_DOD&        entity_registry = kEmptyEntityRegistry
+                const EntityRegistry_DOD&        entity_registry = kEmptyEntityRegistry,
+                const std::vector<StructInfo>&   structs         = kEmptyStructs
                 );
 
     TypeChecker(const std::vector<FunctionInfo>& functions,
@@ -81,7 +82,8 @@ private:
     // TODO テスト用の空のレジストリ
     inline static const ComponentRegistry_DOD kEmptyComponentRegistry{};
     inline static const std::vector<StringID> kEmptyEntities{};
-    inline static const EntityRegistry_DOD    kEmptyEntityRegistry{};
+    inline static const EntityRegistry_DOD      kEmptyEntityRegistry{};
+    inline static const std::vector<StructInfo> kEmptyStructs{};
 
     // --- 外部から受け取るデータ（参照のみ、所有権はなし）---
     std::string_view source_;
@@ -91,6 +93,7 @@ private:
     const ComponentRegistry_DOD& comp_registry_;
     const std::vector<StringID>& entity_names_;
     const EntityRegistry_DOD&    entity_registry_;
+    const std::vector<StructInfo>& structs_;
 
     // --- 検査中に状態が変化するデータ ---
     SymbolTable            symbol_table_;  // スコープ管理付きの変数テーブル
@@ -155,13 +158,16 @@ private:
     std::unordered_map<StringID, TypeRegistry::FunctionSignature> function_signatures_;
 
     void register_builtin_functions();
+    void register_structs();
     void register_function_signature(const FunctionInfo& func);
 
     StringID evaluate_call(TSNode node, StringID func_name);
 
+    [[nodiscard]] const StructInfo*       find_struct(StringID name_id) const;
     [[nodiscard]] std::optional<uint32_t> find_component(StringID name_id) const;
     [[nodiscard]] bool                    is_array_type(StringID type_id) const;
 
+    StringID evaluate_struct_literal(TSNode node, StringID func_name);
     StringID evaluate_member(TSNode node, StringID func_name);
 
     StringID evaluate_array_literal(TSNode literal_node, StringID func_name);

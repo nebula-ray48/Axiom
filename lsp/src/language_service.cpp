@@ -582,7 +582,7 @@ constexpr std::string_view kPrimitiveTypes[] = {
 };
 
 constexpr std::string_view kKeywords[] = {
-    "pub", "fun", "component", "entity", "error",
+    "pub", "fun", "component", "entity", "struct", "error",
     "spawn", "forEach", "where", "val", "var",
     "if", "else", "while", "for", "break", "continue", "return",
     "try", "as", "not", "true", "false", "soa", "aos",
@@ -689,7 +689,8 @@ std::vector<LspDiagnostic> LanguageService::analyze_diagnostics(std::string_view
                          interner,
                          comp_reg,
                          analyzer.get_entities(),
-                         analyzer.get_entity_registry());
+                         analyzer.get_entity_registry(),
+                         analyzer.get_structs());
     (void)checker.check_all();
 
     const auto& errors = checker.get_errors();
