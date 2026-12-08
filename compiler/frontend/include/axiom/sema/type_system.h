@@ -84,6 +84,23 @@ public:
         return false;
     }
 
+    void register_user_type(StringID type_id) {
+        if (!is_user_type(type_id)) {
+            user_type_ids_.push_back(type_id);
+        }
+    }
+
+    [[nodiscard]] bool is_user_type(StringID type_id) const noexcept {
+        for (auto id : user_type_ids_) {
+            if (id == type_id) return true;
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool is_known_type(StringID type_id) const noexcept {
+        return is_builtin(type_id) || is_user_type(type_id);
+    }
+
     // 型検査の時に「これはfloat32か？」「これはboolか？」と確認するためのゲッター。
     // 直接 StringID を比較するより意図が明確になる。
     [[nodiscard]] StringID get_float32() const noexcept { return type_float32_; }
@@ -94,6 +111,7 @@ public:
     struct FunctionSignature {
         StringID return_type_id;
         std::vector<StringID> parameter_types;
+        StringID error_type_id { kInvalidStringID };
     };
 
 private:
@@ -120,6 +138,7 @@ private:
 
     /// is_builtin() 用の組み込み型IDまとめ配列（要素数は型の総数と一致させること）
     std::array<StringID, 13> builtin_type_ids_;
+    std::vector<StringID>    user_type_ids_;
 };
 
 } // namespace axiom

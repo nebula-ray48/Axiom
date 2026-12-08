@@ -5,9 +5,11 @@
 ; キーワード
 [
   "pub"
+  "extern"
   "fun"
   "component"
   "entity"
+  "struct"
   "error"
   "forEach"
   "for"
@@ -17,6 +19,7 @@
   "return"
   "val"
   "var"
+  "as"
   "not"
 ] @keyword
 

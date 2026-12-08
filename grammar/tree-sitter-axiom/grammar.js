@@ -11,7 +11,8 @@ module.exports = grammar({
             'member',      // Position.x のようなドット参照
             'call',        // 関数呼び出し: foo()
             'try',         // try 式
-            'not',         // 単項演算: not x
+            'not',         // 単項演算: not x, -x
+            'cast',        // 型キャスト: x as f32
             'multiply',    // 乗除: * , /
             'add',         // 加減: + , -
             'compare',     // 比較: < , <= , ==
@@ -27,14 +28,17 @@ module.exports = grammar({
     _declaration: $ => choice(
       $.component_declaration,
       $.entity_declaration,
+      $.struct_declaration,
       $.error_declaration,
       $.function_declaration,
+      $.extern_function_declaration,
       $.variable_declaration
     ),
 
     // --- データ構造 ---
     component_declaration: $ => seq('component', field('name', $.type_identifier), '{', repeat($.field_definition), '}'),
     entity_declaration: $ => seq('entity', field('name', $.type_identifier), '{', repeat(choice(seq($.type_identifier, ','), $.field_definition)), '}'),
+    struct_declaration: $ => seq('struct', field('name', $.type_identifier), '{', repeat($.field_definition), '}'),
     error_declaration: $ => seq('error', field('name', $.type_identifier), '{', repeat(seq($.type_identifier, optional(','))), '}'),
     field_definition: $ => seq(field('name', $.identifier), ':', field('type', $._type), optional(',')),
 
@@ -42,14 +46,19 @@ module.exports = grammar({
     function_declaration: $ => seq(
       optional('pub'), 'fun', field('name', $.identifier),
         '(', field('parameters', optional($.parameter_list)), ')',
-      optional(seq('->', field('return_type', choice('void', $._type_expression)))),
+      optional(seq('->', field('return_type', choice('void', $._type)), optional(seq('||', field('error_type', $.type_identifier))))),
       field('body', $.block)
+    ),
+
+    extern_function_declaration: $ => seq(
+      'extern', 'fun', field('name', $.identifier),
+      '(', field('parameters', optional($.parameter_list)), ')',
+      optional(seq('->', field('return_type', choice('void', $._type)), optional(seq('||', field('error_type', $.type_identifier))))),
+      ';'
     ),
 
     parameter_list: $ => seq($.parameter, repeat(seq(',', $.parameter))),
     parameter: $ => seq(field('name', $.identifier), ':', field('type', $._type)),
-
-    _type_expression: $ => seq($._type, optional(seq('or', $.type_identifier))),
 
     variable_declaration: $ => seq(
       choice('val', 'var'), field('name', $.identifier),
@@ -137,9 +146,11 @@ module.exports = grammar({
       $.assignment_expression,
       $.binary_expression,
       $.unary_expression,
+      $.cast_expression,
           $.parenthesized_expression,
       $.try_expression,
         $.call_expression,
+          $.struct_literal,
           $.array_literal,
           $.index_expression,
           $.identifier,
@@ -156,7 +167,7 @@ module.exports = grammar({
     member_expression: $ => prec('member', seq(
       field('object', choice($.identifier, $.type_identifier, $.index_expression)),
       '.',
-      field('property', $.identifier)
+      field('property', choice($.identifier, $.type_identifier))
     )),
 
       call_expression: $ => prec('call', seq(
@@ -183,6 +194,23 @@ module.exports = grammar({
           field('length', $.number),
           ']'
       ),
+      // 構造体リテラル: Vec2 { x: 1.0, y: 2.0 }
+      struct_field_init: $ => seq(
+          field('name', $.identifier),
+          ':',
+          field('value', $._expression)
+      ),
+      struct_literal: $ => prec('call', seq(
+          field('type', $.type_identifier),
+          '{',
+          optional(seq(
+              $.struct_field_init,
+              repeat(seq(',', $.struct_field_init)),
+              optional(',')
+          )),
+          '}'
+      )),
+
       // 配列リテラル: [1, 2, 3]
       array_literal: $ => seq(
           '[',
@@ -201,7 +229,7 @@ module.exports = grammar({
           ']'
       )),
 
-    try_expression: $ => prec('try', seq('try', $._expression)),
+    try_expression: $ => prec('try', seq('try', field('expr', $._expression))),
 
     binary_expression: $ => choice(
       prec.left('or', seq($._expression, '||', $._expression)),
@@ -211,7 +239,13 @@ module.exports = grammar({
       prec.left('multiply', seq($._expression, choice('*', '/', '%'), $._expression))
     ),
 
-    unary_expression: $ => prec('not', seq('not', $._expression)),
+    unary_expression: $ => prec('not', seq(choice('not', '-'), $._expression)),
+
+    cast_expression: $ => prec.left('cast', seq(
+      field('value', $._expression),
+      'as',
+      field('type', $._type)
+    )),
 
     // --- 組み込み型と識別子の厳格化 ---
       primitive_type: $ => choice(

@@ -30,6 +30,7 @@
 //   errors_ にすべてのエラーを蓄積し、check_all() の戻り値で成否を伝える。
 
 #include "axiom/sema/type_checker.h"
+#include "axiom/base/abi_layout.h"
 
 namespace axiom {
 
@@ -39,14 +40,18 @@ TypeChecker::TypeChecker(std::string_view source_code,
                          StringInterner& interner,
                          const ComponentRegistry_DOD& comp_registry,
                          const std::vector<StringID>& entity_names,
-                         const EntityRegistry_DOD& entity_registry)
+                         const EntityRegistry_DOD& entity_registry,
+                         const std::vector<StructInfo>& structs,
+                         const std::vector<ErrorDeclInfo>& error_decls)
     : source_(source_code),
       functions_(functions),
       type_registry_(type_registry),
       interner_(interner),
       comp_registry_(comp_registry),
       entity_names_(entity_names),
-      entity_registry_(entity_registry) {}
+      entity_registry_(entity_registry),
+      structs_(structs),
+      error_decls_(error_decls) {}
 
 
 /// エラーを errors_ に追記する内部ユーティリティ。
@@ -62,21 +67,31 @@ void TypeChecker::report_error(StringID func_id, std::string_view message, TSNod
 }
 
 void TypeChecker::register_builtin_functions() {
-    struct BuiltinUnaryDef {
-        std::string_view name;
-        StringID         param_type;
+    const StringID void_id = type_registry_.get_void();
+    const StringID i32_id  = type_registry_.get_int32();
+    const StringID f32_id  = type_registry_.get_float32();
+    const StringID bool_id = type_registry_.get_bool();
+
+    auto register_fn = [&](std::string_view name, StringID ret, std::initializer_list<StringID> params) {
+        function_signatures_[interner_.Intern(name)] = TypeRegistry::FunctionSignature{
+            .return_type_id  = ret,
+            .parameter_types = std::vector<StringID>(params),
+        };
     };
 
-    const StringID        void_id   = type_registry_.get_void();
-    const BuiltinUnaryDef builtins[] = {
-        { .name = "print_i32",  .param_type = type_registry_.get_int32() },
-        { .name = "print_f32",  .param_type = type_registry_.get_float32() },
-        { .name = "print_bool", .param_type = type_registry_.get_bool() },
-    };
+    register_fn("print_i32",  void_id, { i32_id });
+    register_fn("print_f32",  void_id, { f32_id });
+    register_fn("print_bool", void_id, { bool_id });
 
-    for (const auto & builtin : builtins) {
-        function_signatures_[interner_.Intern(builtin.name)] = TypeRegistry::FunctionSignature{ .return_type_id = void_id, .parameter_types = { builtin.param_type } };
-    }
+    register_fn("abs_i32",   i32_id, { i32_id });
+    register_fn("abs_f32",   f32_id, { f32_id });
+    register_fn("min_i32",   i32_id, { i32_id, i32_id });
+    register_fn("min_f32",   f32_id, { f32_id, f32_id });
+    register_fn("max_i32",   i32_id, { i32_id, i32_id });
+    register_fn("max_f32",   f32_id, { f32_id, f32_id });
+    register_fn("clamp_i32", i32_id, { i32_id, i32_id, i32_id });
+    register_fn("clamp_f32", f32_id, { f32_id, f32_id, f32_id });
+    register_fn("sqrt_f32",  f32_id, { f32_id });
 }
 
 void TypeChecker::register_function_signature(const FunctionInfo& func) {
@@ -93,15 +108,60 @@ void TypeChecker::register_function_signature(const FunctionInfo& func) {
     }
     // 3. マップに保存する
     function_signatures_[func.name_id] = TypeRegistry::FunctionSignature{
-        .return_type_id = func.return_type_id,
-        .parameter_types = std::move(param_types)
+        .return_type_id  = func.return_type_id,
+        .parameter_types = std::move(param_types),
+        .error_type_id   = func.error_type_id,
     };
 
+}
+
+void TypeChecker::register_errors() {
+    error_table_ = ErrorTable{};
+    for (const auto& e : error_decls_) {
+        std::string_view              err_name = interner_.GetString(e.name_id);
+        std::vector<std::string_view> variant_views;
+        variant_views.reserve(e.variants.size());
+        for (StringID vid : e.variants) {
+            variant_views.push_back(interner_.GetString(vid));
+        }
+        if (type_registry_.is_known_type(e.name_id) || !register_error(error_table_, err_name, variant_views)) {
+            report_error(e.name_id, "Duplicate or invalid error declaration", e.node);
+        }
+    }
+}
+
+void TypeChecker::register_structs() {
+    for (size_t i = 0; i < structs_.size(); ++i) {
+        const StructInfo& s = structs_[i];
+        if (type_registry_.is_known_type(s.name_id)) {
+            report_error(s.name_id, "Duplicate struct or type declaration", s.node);
+            continue;
+        }
+        for (size_t j = 0; j < s.fields.size(); ++j) {
+            const StructFieldInfo& f = s.fields[j];
+            if (!type_registry_.is_builtin(f.type_id) || f.type_id == type_registry_.get_void()) {
+                report_error(s.name_id,
+                             "Unknown or unsupported struct field type: " + std::string(interner_.GetString(f.type_id)),
+                             s.node);
+            }
+            for (size_t k = 0; k < j; ++k) {
+                if (s.fields[k].name_id == f.name_id) {
+                    report_error(s.name_id,
+                                 "Duplicate struct field name: " + std::string(interner_.GetString(f.name_id)),
+                                 s.node);
+                    break;
+                }
+            }
+        }
+        type_registry_.register_user_type(s.name_id);
+    }
 }
 
 /// 全関数を型検査する。エラーが1つもなければ true を返す。
 bool TypeChecker::check_all() {
     register_builtin_functions();
+    register_structs();
+    register_errors();
 
     for (const auto& func : functions_) {
         register_function_signature(func);
@@ -128,24 +188,68 @@ StringID TypeChecker::get_node_string_id(TSNode node) {
 ///   4. 変数・ループ・条件分岐を各サブ関数でチェック
 ///   5. exit_scope() でスコープを閉じる（関数内の変数をすべて消去）
 void TypeChecker::check_function(const FunctionInfo& func) {
-    // 戻り値型が未知の型ではないかチェック（void は現時点では組み込み型に含まれていない点に注意）
-    if (!type_registry_.is_builtin(func.return_type_id)) {
+    auto append_type_lanes = [&](StringID type_id, std::vector<Lane>& lanes) {
+        if (const StructInfo* s = find_struct(type_id)) {
+            for (const auto& f : s->fields) {
+                lanes.push_back((f.type_id == type_registry_.get_float32()) ? Lane::Float : Lane::Int);
+            }
+        } else if (type_id != type_registry_.get_void()) {
+            lanes.push_back((type_id == type_registry_.get_float32()) ? Lane::Float : Lane::Int);
+        }
+    };
+
+    // 戻り値型が未知の型ではないかチェック
+    if (!type_registry_.is_known_type(func.return_type_id)) {
         report_error(func.name_id, "Unknown return type");
+    } else if (find_struct(func.return_type_id) != nullptr) {
+        std::vector<Lane> ret_lanes;
+        append_type_lanes(func.return_type_id, ret_lanes);
+        const std::vector<RegAssignment> ret_abi = assign_abi_registers(ret_lanes);
+        for (const auto& r : ret_abi) {
+            if (!r.ok) {
+                report_error(func.name_id, "Struct return type exceeds ABI register limit (max 8 int / 8 float fields)");
+                break;
+            }
+        }
     }
+
+    if (is_valid(func.error_type_id) && !has_error_type(error_table_, interner_.GetString(func.error_type_id))) {
+        report_error(func.name_id, "Unknown error type in return signature");
+    }
+
+    const StringID prev_error_type_id = active_func_error_type_id_;
+    active_func_error_type_id_        = func.error_type_id;
 
     symbol_table_.enter_scope(); // 関数のスコープに入る
 
     // 1. 引数の登録
+    std::vector<Lane> param_lanes;
     for (const auto& param : func.parameters) {
-        // 引数の型が組み込み型でなければエラー
-        if (!type_registry_.is_builtin(param.type_id)) {
+        if (!type_registry_.is_known_type(param.type_id)) {
             report_error(func.name_id, "Unknown parameter type");
+        } else {
+            append_type_lanes(param.type_id, param_lanes);
         }
         // SymbolTable に登録。引数は val 扱い（is_mutable=false）
         bool success = symbol_table_.declare(param.name_id, param.type_id, false);
         if (!success) {
             report_error(func.name_id, "Duplicate parameter name");
         }
+    }
+    if (!param_lanes.empty()) {
+        const std::vector<RegAssignment> param_abi = assign_abi_registers(param_lanes);
+        for (const auto& p : param_abi) {
+            if (!p.ok) {
+                report_error(func.name_id, "Function parameters exceed ABI register limit (max 8 int / 8 float values)");
+                break;
+            }
+        }
+    }
+
+    if (func.is_extern) {
+        active_func_error_type_id_ = prev_error_type_id;
+        symbol_table_.exit_scope();
+        return;
     }
 
     // 2. 変数宣言の一括検査
@@ -167,8 +271,9 @@ void TypeChecker::check_function(const FunctionInfo& func) {
         (void)evaluate_expression(func.expression_statements[i], func.name_id);
         active_entity_idx_ = prev_entity;
     }
-    check_return_statements(func.name_id, func.return_type_id, func.return_statements);
+    check_return_statements(func.name_id, func.return_type_id, func.error_type_id, func.return_statements);
 
+    active_func_error_type_id_ = prev_error_type_id;
     symbol_table_.exit_scope(); // 関数のスコープから出る
 }
 
@@ -195,8 +300,8 @@ void TypeChecker::check_variables(StringID func_name, const std::vector<Variable
         StringID final_type = var.type_id;
 
         if (var.has_explicit_type()) {
-            // 組み込み型か、配列型であれば有効な型とする
-            bool is_valid_type = type_registry_.is_builtin(var.type_id) || is_array_type(var.type_id);
+            // 組み込み型、struct型、配列型であれば有効な型とする
+            bool is_valid_type = type_registry_.is_known_type(var.type_id) || is_array_type(var.type_id);
             if (!is_valid_type) {
                 report_error(func_name, "Unknown variable type");
             } else if (is_valid(expr_type)) {
@@ -533,6 +638,15 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
             }
 
         } else if (left_kind == "member_expression") {
+            TSNode   obj_node = ts_node_child_by_field_name(assign.left_node, "object", 6);
+            StringID obj_id   = get_node_string_id(obj_node);
+            const Symbol* sym = symbol_table_.lookup_symbol(obj_id);
+            if (sym != nullptr && find_struct(sym->type_id) != nullptr && !sym->is_mutable) {
+                report_error(func_name,
+                             "Cannot assign to field of immutable struct variable: " +
+                                 std::string(interner_.GetString(obj_id)),
+                             assign.left_node);
+            }
             target_type = evaluate_member(assign.left_node, func_name);
 
         } else if (left_kind == "index_expression") {
@@ -566,15 +680,19 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
 
 void TypeChecker::check_return_statements(StringID                       func_name,
                                           StringID                       expected_return_type,
+                                          StringID                       expected_error_type,
                                           const std::vector<ReturnInfo>& return_stmts) {
 
-    bool is_void = (expected_return_type == interner_.Intern("void"))  || !is_valid(expected_return_type);
+    bool is_void = (expected_return_type == interner_.Intern("void")) || !is_valid(expected_return_type);
 
     for (const auto& ret : return_stmts) {
 
         if (is_void) {
             if (ret.has_value()) {
-                report_error(func_name, "Cannot return a value from void function", ret.value_node);
+                StringID actual_type = evaluate_expression(ret.value_node, func_name);
+                if (!is_valid(expected_error_type) || actual_type != expected_error_type) {
+                    report_error(func_name, "Cannot return a value from void function", ret.value_node);
+                }
             }
 
         } else {
@@ -583,7 +701,8 @@ void TypeChecker::check_return_statements(StringID                       func_na
             } else {
                 // 2. 値があるなら型を計算してチェック
                 StringID actual_type = evaluate_expression(ret.value_node, func_name);
-                if (is_valid(actual_type) && actual_type != expected_return_type) {
+                if (is_valid(actual_type) && actual_type != expected_return_type &&
+                    (!is_valid(expected_error_type) || actual_type != expected_error_type)) {
                     report_error(func_name, "Return type mismatch", ret.value_node);
                 }
             }
@@ -615,12 +734,19 @@ StringID TypeChecker::evaluate_expression(TSNode expr_node, StringID func_name) 
         return evaluate_binary(expr_node, func_name);
     }
     else if (node_type == "unary_expression") {
-        // 単項演算 (例: not is_active)
+        // 単項演算 (例: not is_active, -x)
         return evaluate_unary(expr_node, func_name);
+    } else if (node_type == "cast_expression") {
+        // 明示的型キャスト (例: x as f32)
+        return evaluate_cast(expr_node, func_name);
     } else if (node_type == "call_expression") {
         return evaluate_call(expr_node, func_name);
+    } else if (node_type == "try_expression") {
+        return evaluate_try(expr_node, func_name);
     } else if (node_type == "member_expression") {
         return evaluate_member(expr_node, func_name);
+    } else if (node_type == "struct_literal") {
+        return evaluate_struct_literal(expr_node, func_name);
     } else if (node_type == "array_literal") {
         return evaluate_array_literal(expr_node, func_name);
     } else if (node_type == "index_expression") {
@@ -636,12 +762,26 @@ StringID TypeChecker::evaluate_expression(TSNode expr_node, StringID func_name) 
 }
 
 StringID TypeChecker::evaluate_unary(TSNode node, StringID func_name) {
-    // unary_expression は [ "not", オペランド ]
-    TSNode operand_node = ts_node_child(node, 1);
-    StringID operand_type = evaluate_expression(operand_node, func_name);
+    // unary_expression は [ "not" | "-", オペランド ]
+    TSNode           op_node      = ts_node_child(node, 0);
+    std::string_view op_text      = get_node_text(op_node);
+    TSNode           operand_node = ts_node_child(node, 1);
+    StringID         operand_type = evaluate_expression(operand_node, func_name);
     if (!is_valid(operand_type)) {
         return kInvalidStringID;
     }
+
+    if (op_text == "-") {
+        if (!is_arithmetic_type(operand_type)) {
+            report_error(func_name,
+                         "Operand of unary '-' must be i32 or f32 (got " +
+                             std::string(interner_.GetString(operand_type)) + ")",
+                         operand_node);
+            return kInvalidStringID;
+        }
+        return operand_type;
+    }
+
     StringID bool_id = interner_.Intern("bool");
     if (operand_type != bool_id) {
         report_error(func_name,
@@ -650,6 +790,36 @@ StringID TypeChecker::evaluate_unary(TSNode node, StringID func_name) {
         return kInvalidStringID;
     }
     return bool_id;
+}
+
+StringID TypeChecker::evaluate_cast(TSNode node, StringID func_name) {
+    TSNode value_node = ts_node_child_by_field_name(node, "value", 5);
+    TSNode type_node  = ts_node_child_by_field_name(node, "type", 4);
+
+    StringID src_type = evaluate_expression(value_node, func_name);
+    StringID dst_type = get_node_string_id(type_node);
+
+    if (!is_valid(src_type) || !is_valid(dst_type)) {
+        return kInvalidStringID;
+    }
+
+    if (!type_registry_.is_builtin(dst_type)) {
+        report_error(func_name,
+                     "Unknown cast target type: " + std::string(interner_.GetString(dst_type)),
+                     type_node);
+        return kInvalidStringID;
+    }
+
+    if (!is_arithmetic_type(src_type) || !is_arithmetic_type(dst_type)) {
+        report_error(func_name,
+                     "Unsupported cast from " + std::string(interner_.GetString(src_type)) +
+                         " to " + std::string(interner_.GetString(dst_type)) +
+                         " (only i32 <-> f32 is supported)",
+                     node);
+        return kInvalidStringID;
+    }
+
+    return dst_type;
 }
 
 StringID TypeChecker::evaluate_call(TSNode node, StringID func_name) {
@@ -696,9 +866,121 @@ StringID TypeChecker::evaluate_call(TSNode node, StringID func_name) {
     if (has_error) {
         return kInvalidStringID;
     }
+    if (is_valid(sig.error_type_id) && !in_try_expr_) {
+        report_error(func_name, "Function returning error union must be called with 'try'", node);
+        return kInvalidStringID;
+    }
     // 4.関数の戻り値型を返す
     return sig.return_type_id;
 };
+
+StringID TypeChecker::evaluate_try(TSNode node, StringID func_name) {
+    TSNode expr_node = ts_node_child_by_field_name(node, "expr", 4);
+    if (ts_node_is_null(expr_node)) {
+        return kInvalidStringID;
+    }
+    if (std::string_view(ts_node_type(expr_node)) != "call_expression") {
+        report_error(func_name, "'try' requires a function call expression", expr_node);
+        return kInvalidStringID;
+    }
+
+    TSNode   fn_node = ts_node_child_by_field_name(expr_node, "function", 8);
+    StringID fn_id   = get_node_string_id(fn_node);
+    auto     it      = function_signatures_.find(fn_id);
+    if (it == function_signatures_.end() || !is_valid(it->second.error_type_id)) {
+        report_error(func_name, "'try' requires a function returning an error union", expr_node);
+        return kInvalidStringID;
+    }
+
+    if (!is_valid(active_func_error_type_id_) || active_func_error_type_id_ != it->second.error_type_id) {
+        report_error(func_name, "Error type mismatch in 'try' propagation", node);
+    }
+
+    const bool prev_in_try = in_try_expr_;
+    in_try_expr_           = true;
+    StringID res_type      = evaluate_call(expr_node, func_name);
+    in_try_expr_           = prev_in_try;
+    return res_type;
+}
+
+const StructInfo* TypeChecker::find_struct(StringID name_id) const {
+    for (size_t i = 0; i < structs_.size(); ++i) {
+        if (structs_[i].name_id == name_id) {
+            return &structs_[i];
+        }
+    }
+    return nullptr;
+}
+
+StringID TypeChecker::evaluate_struct_literal(TSNode node, StringID func_name) {
+    TSNode   type_node = ts_node_child_by_field_name(node, "type", 4);
+    StringID struct_id = get_node_string_id(type_node);
+    const StructInfo* struct_info = find_struct(struct_id);
+    if (struct_info == nullptr) {
+        report_error(func_name, "Undefined struct: " + std::string(interner_.GetString(struct_id)), type_node);
+        return kInvalidStringID;
+    }
+
+    const size_t field_count = struct_info->fields.size();
+    std::vector<uint8_t> initialized(field_count, 0);
+    bool has_error = false;
+
+    uint32_t child_count = ts_node_named_child_count(node);
+    for (uint32_t i = 0; i < child_count; ++i) {
+        TSNode child = ts_node_named_child(node, i);
+        if (std::string_view(ts_node_type(child)) != "struct_field_init") {
+            continue;
+        }
+        TSNode   f_name_node = ts_node_child_by_field_name(child, "name", 4);
+        TSNode   f_val_node  = ts_node_child_by_field_name(child, "value", 5);
+        StringID f_name_id   = get_node_string_id(f_name_node);
+        StringID val_type    = evaluate_expression(f_val_node, func_name);
+
+        size_t found_idx = field_count;
+        for (size_t f = 0; f < field_count; ++f) {
+            if (struct_info->fields[f].name_id == f_name_id) {
+                found_idx = f;
+                break;
+            }
+        }
+        if (found_idx == field_count) {
+            report_error(func_name,
+                         "Unknown struct field: " + std::string(interner_.GetString(f_name_id)),
+                         f_name_node);
+            has_error = true;
+            continue;
+        }
+        if (initialized[found_idx] != 0) {
+            report_error(func_name,
+                         "Duplicate struct field initializer: " + std::string(interner_.GetString(f_name_id)),
+                         f_name_node);
+            has_error = true;
+            continue;
+        }
+        initialized[found_idx] = 1;
+        StringID expected_type = struct_info->fields[found_idx].type_id;
+        if (is_valid(val_type) && val_type != expected_type) {
+            report_error(func_name,
+                         "Struct field type mismatch (expected " +
+                             std::string(interner_.GetString(expected_type)) + ", got " +
+                             std::string(interner_.GetString(val_type)) + ")",
+                         f_val_node);
+            has_error = true;
+        }
+    }
+
+    for (size_t f = 0; f < field_count; ++f) {
+        if (initialized[f] == 0) {
+            report_error(func_name,
+                         "Missing struct field initializer: " +
+                             std::string(interner_.GetString(struct_info->fields[f].name_id)),
+                         node);
+            has_error = true;
+        }
+    }
+
+    return has_error ? kInvalidStringID : struct_id;
+}
 
 std::optional<uint32_t> TypeChecker::find_component(StringID name_id) const {
 #if defined(AXIOM_HAS_PRIVATE_CORE)
@@ -715,13 +997,45 @@ std::optional<uint32_t> TypeChecker::find_component(StringID name_id) const {
 }
 
 StringID TypeChecker::evaluate_member(TSNode node, StringID func_name) {
-#if defined(AXIOM_HAS_PRIVATE_CORE)
     TSNode obj_node = ts_node_child_by_field_name(node, "object", 6);
     TSNode prop_node = ts_node_child_by_field_name(node, "property", 8);
 
     StringID target_obj_id = get_node_string_id(obj_node);
     StringID target_prop_id = get_node_string_id(prop_node);
 
+    if (has_error_type(error_table_, interner_.GetString(target_obj_id))) {
+        const uint32_t tag = find_error_tag(error_table_, interner_.GetString(target_obj_id), interner_.GetString(target_prop_id));
+        if (tag == 0) {
+            report_error(func_name,
+                         "Unknown error variant: " + std::string(interner_.GetString(target_prop_id)),
+                         prop_node);
+            return kInvalidStringID;
+        }
+        return target_obj_id;
+    }
+
+    StringID local_type_id = symbol_table_.lookup(target_obj_id);
+    if (is_valid(local_type_id)) {
+        const StructInfo* struct_info = find_struct(local_type_id);
+        if (struct_info == nullptr) {
+            report_error(func_name,
+                         "Member access on non-struct variable: " +
+                             std::string(interner_.GetString(target_obj_id)),
+                         obj_node);
+            return kInvalidStringID;
+        }
+        for (const auto& f : struct_info->fields) {
+            if (f.name_id == target_prop_id) {
+                return f.type_id;
+            }
+        }
+        report_error(func_name,
+                     "Field not found: " + std::string(interner_.GetString(target_prop_id)),
+                     prop_node);
+        return kInvalidStringID;
+    }
+
+#if defined(AXIOM_HAS_PRIVATE_CORE)
     auto comp_idx = find_component(target_obj_id);
 
     if (!comp_idx) {

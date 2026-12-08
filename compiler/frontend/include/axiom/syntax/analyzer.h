@@ -55,12 +55,20 @@ public:
     /// 解析結果のエンティティ詳細レジストリ（DOD/SoA）への const 参照を返す。
     [[nodiscard]] const EntityRegistry_DOD& get_entity_registry() const { return entity_registry_; }
 
+    /// 解析結果の構造体定義一覧への const 参照を返す。
+    [[nodiscard]] const std::vector<StructInfo>& get_structs() const { return structs_; }
+
+    /// 解析結果のエラー宣言一覧への const 参照を返す。
+    [[nodiscard]] const std::vector<ErrorDeclInfo>& get_error_decls() const { return error_decls_; }
+
 private:
     std::string_view source_;         // ソースコード全体。バイトオフセット計算に使う
     StringInterner&  interner_;       // StringID への変換用
     std::vector<FunctionInfo> functions_;     // 解析結果の蓄積先
     std::vector<StringID>     entity_names_;  // 宣言された entity 名の蓄積先
     EntityRegistry_DOD        entity_registry_; // 宣言された entity の構成情報（DOD/SoA）
+    std::vector<StructInfo>   structs_;         // 宣言された struct 定義一覧
+    std::vector<ErrorDeclInfo> error_decls_;    // 宣言された error 定義一覧
 
     uint32_t while_depth_   = 0; // 現在潜っている while ループの深さ
     uint32_t foreach_depth_ = 0; // 現在潜っている forEach ループの深さ
@@ -94,6 +102,12 @@ private:
 
     /// entity_declaration ノードを解析して entity_registry_ にコンポーネント・独自フィールドを登録する。
     void analyze_entity(TSNode entity_node);
+
+    /// struct_declaration ノードを解析して structs_ に登録する。
+    void analyze_struct(TSNode struct_node);
+
+    /// error_declaration ノードを解析して error_decls_ に登録する。
+    void analyze_error(TSNode error_node);
 
     /// spawn_statement ノードを解析して SpawnInfo を current_func.spawn_statements に追加する。
     void analyze_spawn(TSNode spawn_node, FunctionInfo& current_func);

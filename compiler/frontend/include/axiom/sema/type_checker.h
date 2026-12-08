@@ -33,6 +33,7 @@
 #include <optional>
 #include "axiom/base/compiler.h"
 #include "axiom/base/diagnostic.h"
+#include "axiom/base/error_table.h"
 #include "axiom/base/registry.h"
 #include "axiom/sema/type_system.h"
 #include "axiom/sema/symbol_table.h"
@@ -61,7 +62,9 @@ public:
                 StringInterner&                  interner,
                 const ComponentRegistry_DOD&     comp_registry   = kEmptyComponentRegistry,
                 const std::vector<StringID>&     entity_names    = kEmptyEntities,
-                const EntityRegistry_DOD&        entity_registry = kEmptyEntityRegistry
+                const EntityRegistry_DOD&          entity_registry = kEmptyEntityRegistry,
+                const std::vector<StructInfo>&     structs         = kEmptyStructs,
+                const std::vector<ErrorDeclInfo>&  error_decls     = kEmptyErrorDecls
                 );
 
     TypeChecker(const std::vector<FunctionInfo>& functions,
@@ -81,7 +84,9 @@ private:
     // TODO テスト用の空のレジストリ
     inline static const ComponentRegistry_DOD kEmptyComponentRegistry{};
     inline static const std::vector<StringID> kEmptyEntities{};
-    inline static const EntityRegistry_DOD    kEmptyEntityRegistry{};
+    inline static const EntityRegistry_DOD      kEmptyEntityRegistry{};
+    inline static const std::vector<StructInfo>    kEmptyStructs{};
+    inline static const std::vector<ErrorDeclInfo> kEmptyErrorDecls{};
 
     // --- 外部から受け取るデータ（参照のみ、所有権はなし）---
     std::string_view source_;
@@ -91,11 +96,16 @@ private:
     const ComponentRegistry_DOD& comp_registry_;
     const std::vector<StringID>& entity_names_;
     const EntityRegistry_DOD&    entity_registry_;
+    const std::vector<StructInfo>& structs_;
+    const std::vector<ErrorDeclInfo>& error_decls_;
 
     // --- 検査中に状態が変化するデータ ---
     SymbolTable            symbol_table_;  // スコープ管理付きの変数テーブル
+    ErrorTable             error_table_;
     std::vector<TypeError> errors_;        // 検出したエラーの蓄積先
     std::optional<uint32_t> active_entity_idx_; // forEach 検査中の対象 entity インデックス
+    StringID               active_func_error_type_id_ { kInvalidStringID };
+    bool                   in_try_expr_ { false };
 
     // --- 内部の検証ロジック ---
 
@@ -143,23 +153,30 @@ private:
 
     StringID evaluate_unary(TSNode node, StringID func_name);
 
+    StringID evaluate_cast(TSNode node, StringID func_name);
+
     /// 式の型評価
     StringID evaluate_expression(TSNode expr_node, StringID func_name);
 
     void check_assignments(StringID func_name, const std::vector<AssignmentInfo>& assignments);
 
-    void check_return_statements(StringID func_name, StringID expected_return_type, const std::vector<ReturnInfo>& return_stmts);
+    void check_return_statements(StringID func_name, StringID expected_return_type, StringID expected_error_type, const std::vector<ReturnInfo>& return_stmts);
 
     std::unordered_map<StringID, TypeRegistry::FunctionSignature> function_signatures_;
 
     void register_builtin_functions();
+    void register_structs();
+    void register_errors();
     void register_function_signature(const FunctionInfo& func);
 
     StringID evaluate_call(TSNode node, StringID func_name);
+    StringID evaluate_try(TSNode node, StringID func_name);
 
+    [[nodiscard]] const StructInfo*       find_struct(StringID name_id) const;
     [[nodiscard]] std::optional<uint32_t> find_component(StringID name_id) const;
     [[nodiscard]] bool                    is_array_type(StringID type_id) const;
 
+    StringID evaluate_struct_literal(TSNode node, StringID func_name);
     StringID evaluate_member(TSNode node, StringID func_name);
 
     StringID evaluate_array_literal(TSNode literal_node, StringID func_name);

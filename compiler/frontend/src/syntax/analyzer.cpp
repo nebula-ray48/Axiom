@@ -43,7 +43,7 @@ void Analyzer::analyze_root(TSNode root_node) {
     for (uint32_t i = 0; i < count; ++i) {
         TSNode child = ts_node_named_child(root_node, i);
         std::string_view type = ts_node_type(child);
-        if (type == "function_declaration") {
+        if (type == "function_declaration" || type == "extern_function_declaration") {
             analyze_function(child);
         } else if (type == "entity_declaration") {
             TSNode name_node = ts_node_child_by_field_name(child, "name", 4);
@@ -52,6 +52,10 @@ void Analyzer::analyze_root(TSNode root_node) {
                 entity_names_.push_back(entity_id);
                 analyze_entity(child);
             }
+        } else if (type == "struct_declaration") {
+            analyze_struct(child);
+        } else if (type == "error_declaration") {
+            analyze_error(child);
         }
     }
 }
@@ -81,6 +85,7 @@ StringID Analyzer::get_node_string_id(TSNode node) {
 ///   3. フィールド "body" でブロックを取得し、analyze_block() に委譲
 void Analyzer::analyze_function(TSNode func_node) {
     FunctionInfo info;
+    info.is_extern = (std::string_view(ts_node_type(func_node)) == "extern_function_declaration");
 
     // "name" フィールドから関数名の StringID を取得（4は "name" の文字列長）
     TSNode name_node = ts_node_child_by_field_name(func_node, "name", 4);
@@ -91,6 +96,11 @@ void Analyzer::analyze_function(TSNode func_node) {
         info.return_type_id = get_node_string_id(ret_node);
     } else {
         info.return_type_id = interner_.Intern("void");
+    }
+
+    TSNode err_node = ts_node_child_by_field_name(func_node, "error_type", 10);
+    if (!ts_node_is_null(err_node)) {
+        info.error_type_id = get_node_string_id(err_node);
     }
 
 
@@ -435,6 +445,62 @@ void Analyzer::analyze_entity(TSNode entity_node) {
     entity_registry_.comp_counts.push_back(comp_count);
     entity_registry_.field_starts.push_back(field_start);
     entity_registry_.field_counts.push_back(field_count);
+}
+
+void Analyzer::analyze_struct(TSNode struct_node) {
+    TSNode   name_node = ts_node_child_by_field_name(struct_node, "name", 4);
+    StringID struct_id = get_node_string_id(name_node);
+    if (!is_valid(struct_id)) {
+        return;
+    }
+
+    StructInfo info;
+    info.name_id = struct_id;
+    info.node    = struct_node;
+
+    uint32_t count = ts_node_named_child_count(struct_node);
+    for (uint32_t i = 0; i < count; ++i) {
+        TSNode           child      = ts_node_named_child(struct_node, i);
+        std::string_view child_type = ts_node_type(child);
+        if (child_type == "field_definition") {
+            TSNode f_name_node = ts_node_child_by_field_name(child, "name", 4);
+            TSNode f_type_node = ts_node_child_by_field_name(child, "type", 4);
+            info.fields.push_back(StructFieldInfo{
+                .name_id = get_node_string_id(f_name_node),
+                .type_id = get_node_string_id(f_type_node),
+            });
+        }
+    }
+
+    structs_.push_back(std::move(info));
+}
+
+void Analyzer::analyze_error(TSNode error_node) {
+    TSNode   name_node = ts_node_child_by_field_name(error_node, "name", 4);
+    StringID err_id    = get_node_string_id(name_node);
+    if (!is_valid(err_id)) {
+        return;
+    }
+
+    ErrorDeclInfo info;
+    info.name_id = err_id;
+    info.node    = error_node;
+
+    uint32_t count = ts_node_named_child_count(error_node);
+    for (uint32_t i = 0; i < count; ++i) {
+        TSNode child = ts_node_named_child(error_node, i);
+        if (ts_node_start_byte(child) == ts_node_start_byte(name_node)) {
+            continue;
+        }
+        if (std::string_view(ts_node_type(child)) == "type_identifier") {
+            StringID var_id = get_node_string_id(child);
+            if (is_valid(var_id)) {
+                info.variants.push_back(var_id);
+            }
+        }
+    }
+
+    error_decls_.push_back(std::move(info));
 }
 
 void Analyzer::analyze_spawn(TSNode spawn_node, FunctionInfo& current_func) {

@@ -28,11 +28,11 @@
         },
         {
           "name": "keyword.declaration.axiom",
-          "match": "\\b(pub|fun|component|entity|error|val|var|soa|aos)\\b"
+          "match": "\\b(pub|extern|fun|component|entity|struct|error|val|var|soa|aos)\\b"
         },
         {
           "name": "keyword.operator.logical.axiom",
-          "match": "\\b(not)\\b"
+          "match": "\\b(not|as)\\b"
         },
         {
           "name": "constant.language.boolean.axiom",
@@ -52,7 +52,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.axiom",
-          "match": "\\b(print_i32|print_f32|print_bool)\\b(?=\\s*\\()"
+          "match": "\\b(print_i32|print_f32|print_bool|abs_i32|abs_f32|min_i32|min_f32|max_i32|max_f32|clamp_i32|clamp_f32|sqrt_f32)\\b(?=\\s*\\()"
         },
         {
           "name": "entity.name.function.axiom",

@@ -169,6 +169,8 @@ struct ReturnInfo {
 struct FunctionInfo {
     StringID name_id;         // 関数名のID（例: "update"）
     StringID return_type_id;  // 戻り値型のID（例: "void"）
+    StringID error_type_id { kInvalidStringID }; // エラー共用型のエラー型ID（-> T || E の E）
+    bool     is_extern { false };
 
     std::vector<ParameterInfo> parameters;      // 仮引数リスト
     std::vector<ForEachInfo>   for_each_loops;  // 関数内の forEach 一覧
@@ -182,6 +184,26 @@ struct FunctionInfo {
     std::vector<SpawnInfo> spawn_statements;     // 関数内の spawn 文一覧
     std::vector<ReturnInfo> return_statements;
     std::vector<LoopControlInfo> loop_controls;  // 関数内の break / continue 一覧
+};
+
+/// struct のフィールド 1 つ分の情報
+struct StructFieldInfo {
+    StringID name_id { kInvalidStringID };
+    StringID type_id { kInvalidStringID };
+};
+
+/// 値型 struct 宣言 1 つ分の情報
+struct StructInfo {
+    StringID                     name_id { kInvalidStringID };
+    std::vector<StructFieldInfo> fields;
+    TSNode                       node {};
+};
+
+/// error 宣言 1 つ分の情報
+struct ErrorDeclInfo {
+    StringID              name_id { kInvalidStringID };
+    std::vector<StringID> variants;
+    TSNode                node {};
 };
 
 } // namespace axiom

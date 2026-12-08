@@ -2316,4 +2316,369 @@ TEST(TypeCheckerTest, ForLoopValidAndDiagnosticLocations) {
     ts_parser_delete(parser);
 }
 
+TEST(TypeCheckerTest, UnaryMinusAndExplicitCastTypeChecking) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        fun calc(x: i32, y: f32) -> i32 {
+            val a: i32 = -x * 2;
+            val b: f32 = -y + (a as f32);
+            val c: i32 = -(b as i32);
+            val d: i32 = c as i32;
+            return d;
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source, analyzer.get_functions(), registry, interner);
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        fun bad() -> i32 {
+            val a = -true;
+            val b: i32 = true as i32;
+            return b;
+        }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source, bad_analyzer.get_functions(), registry, interner);
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_EQ(bad_checker.get_errors().size(), 2U);
+    EXPECT_NE(bad_checker.get_errors()[0].message.find("Operand of unary '-' must be i32 or f32"), std::string::npos);
+    EXPECT_NE(bad_checker.get_errors()[1].message.find("Unsupported cast"), std::string::npos);
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
+TEST(TypeCheckerTest, MathBuiltinsTypeChecking) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        fun calc(x: i32, y: f32) -> f32 {
+            val a: i32 = abs_i32(x) + min_i32(x, 10) + max_i32(x, -10) + clamp_i32(x, 0, 100);
+            val b: f32 = abs_f32(y) + min_f32(y, 1.0) + max_f32(y, -1.0) + clamp_f32(y, 0.0, 1.0);
+            return sqrt_f32(b) + (a as f32);
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source, analyzer.get_functions(), registry, interner);
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        fun bad() -> i32 {
+            val a: i32 = abs_i32(1.5);
+            val b: i32 = clamp_i32(1, 2);
+            return a + b;
+        }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source, bad_analyzer.get_functions(), registry, interner);
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_EQ(bad_checker.get_errors().size(), 2U);
+    EXPECT_NE(bad_checker.get_errors()[0].message.find("Function argument type mismatch"), std::string::npos);
+    EXPECT_NE(bad_checker.get_errors()[1].message.find("Function argument count mismatch"), std::string::npos);
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
+TEST(TypeCheckerTest, StructDeclarationLiteralAndMemberAccess) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        struct Vec2 {
+            x: f32,
+            y: f32,
+        }
+
+        fun calc() -> f32 {
+            val a: Vec2 = Vec2 { x: 1.5, y: 2.5 };
+            var b = a;
+            b.x += 3.0;
+            return a.x + b.x + b.y;
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source,
+                                     analyzer.get_functions(),
+                                     registry,
+                                     interner,
+                                     axiom::ComponentRegistry_DOD{},
+                                     analyzer.get_entities(),
+                                     analyzer.get_entity_registry(),
+                                     analyzer.get_structs());
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        struct Vec2 { x: f32, y: f32 }
+        fun bad() -> f32 {
+            val a = Vec2 { x: 1.0, y: 2.0 };
+            a.x = 5.0;
+            val b = Vec2 { x: 1.0 };
+            return a.z;
+        }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source,
+                                   bad_analyzer.get_functions(),
+                                   registry,
+                                   interner,
+                                   axiom::ComponentRegistry_DOD{},
+                                   bad_analyzer.get_entities(),
+                                   bad_analyzer.get_entity_registry(),
+                                   bad_analyzer.get_structs());
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_GE(bad_checker.get_errors().size(), 3U);
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
+TEST(TypeCheckerTest, StructParameterAndReturnTypeChecking) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        struct Vec2 { x: f32, y: f32 }
+        struct Hit { ok: bool, dist: i32 }
+
+        fun add_vec(a: Vec2, b: Vec2) -> Vec2 {
+            return Vec2 { x: a.x + b.x, y: a.y + b.y };
+        }
+
+        fun score(h: Hit) -> i32 {
+            if h.ok {
+                return h.dist;
+            }
+            return 0;
+        }
+
+        fun main() -> i32 {
+            val a = Vec2 { x: 1.0, y: 2.0 };
+            val b = Vec2 { x: 3.0, y: 4.0 };
+            val c = add_vec(a, b);
+            val h = Hit { ok: true, dist: (c.x + c.y) as i32 };
+            return score(h);
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source,
+                                     analyzer.get_functions(),
+                                     registry,
+                                     interner,
+                                     axiom::ComponentRegistry_DOD{},
+                                     analyzer.get_entities(),
+                                     analyzer.get_entity_registry(),
+                                     analyzer.get_structs());
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        struct Vec2 { x: f32, y: f32 }
+        struct TooMany {
+            f0: f32, f1: f32, f2: f32, f32_a: f32, f4: f32,
+            f5: f32, f6: f32, f7: f32, f8: f32,
+        }
+        fun take_vec(v: Vec2) -> f32 { return v.x; }
+        fun overflow_ret(x: TooMany) -> TooMany { return x; }
+        fun bad() -> f32 { return take_vec(1.0); }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source,
+                                   bad_analyzer.get_functions(),
+                                   registry,
+                                   interner,
+                                   axiom::ComponentRegistry_DOD{},
+                                   bad_analyzer.get_entities(),
+                                   bad_analyzer.get_entity_registry(),
+                                   bad_analyzer.get_structs());
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_GE(bad_checker.get_errors().size(), 3U);
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
+TEST(TypeCheckerTest, ExternFunctionDeclarationAndCalls) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        struct Vec2 { x: f32, y: f32 }
+
+        extern fun host_scale(v: Vec2, s: f32) -> Vec2;
+        extern fun host_log(code: i32) -> void;
+
+        pub fun step(x: f32, y: f32) -> i32 {
+            val v = Vec2 { x: x, y: y };
+            val out = host_scale(v, 2.0);
+            host_log(42);
+            return (out.x + out.y) as i32;
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source,
+                                     analyzer.get_functions(),
+                                     registry,
+                                     interner,
+                                     axiom::ComponentRegistry_DOD{},
+                                     analyzer.get_entities(),
+                                     analyzer.get_entity_registry(),
+                                     analyzer.get_structs());
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        extern fun host_log(code: i32) -> void;
+        fun bad() -> void {
+            host_log(true);
+        }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source,
+                                   bad_analyzer.get_functions(),
+                                   registry,
+                                   interner,
+                                   axiom::ComponentRegistry_DOD{},
+                                   bad_analyzer.get_entities(),
+                                   bad_analyzer.get_entity_registry(),
+                                   bad_analyzer.get_structs());
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_EQ(bad_checker.get_errors().size(), 1U);
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
+TEST(TypeCheckerTest, ErrorDeclarationUnionAndTryPropagation) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        error MathError { DivByZero, Negative }
+
+        fun safe_div(a: i32, b: i32) -> i32 || MathError {
+            if b == 0 {
+                return MathError.DivByZero;
+            }
+            if a < 0 {
+                return MathError.Negative;
+            }
+            return a / b;
+        }
+
+        fun compute(a: i32, b: i32) -> i32 || MathError {
+            val q = try safe_div(a, b);
+            return q + 10;
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source,
+                                     analyzer.get_functions(),
+                                     registry,
+                                     interner,
+                                     axiom::ComponentRegistry_DOD{},
+                                     analyzer.get_entities(),
+                                     analyzer.get_entity_registry(),
+                                     analyzer.get_structs(),
+                                     analyzer.get_error_decls());
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        error MathError { DivByZero }
+        error IoError { NotFound }
+
+        fun safe_div(a: i32, b: i32) -> i32 || MathError {
+            if b == 0 {
+                return MathError.Unknown;
+            }
+            return a / b;
+        }
+
+        fun bad_no_try() -> i32 {
+            return safe_div(10, 2);
+        }
+
+        fun bad_mismatch() -> i32 || IoError {
+            return try safe_div(10, 2);
+        }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source,
+                                   bad_analyzer.get_functions(),
+                                   registry,
+                                   interner,
+                                   axiom::ComponentRegistry_DOD{},
+                                   bad_analyzer.get_entities(),
+                                   bad_analyzer.get_entity_registry(),
+                                   bad_analyzer.get_structs(),
+                                   bad_analyzer.get_error_decls());
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_GE(bad_checker.get_errors().size(), 3U);
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
 
