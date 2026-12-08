@@ -41,7 +41,8 @@ TypeChecker::TypeChecker(std::string_view source_code,
                          const ComponentRegistry_DOD& comp_registry,
                          const std::vector<StringID>& entity_names,
                          const EntityRegistry_DOD& entity_registry,
-                         const std::vector<StructInfo>& structs)
+                         const std::vector<StructInfo>& structs,
+                         const std::vector<ErrorDeclInfo>& error_decls)
     : source_(source_code),
       functions_(functions),
       type_registry_(type_registry),
@@ -49,7 +50,8 @@ TypeChecker::TypeChecker(std::string_view source_code,
       comp_registry_(comp_registry),
       entity_names_(entity_names),
       entity_registry_(entity_registry),
-      structs_(structs) {}
+      structs_(structs),
+      error_decls_(error_decls) {}
 
 
 /// エラーを errors_ に追記する内部ユーティリティ。
@@ -106,10 +108,26 @@ void TypeChecker::register_function_signature(const FunctionInfo& func) {
     }
     // 3. マップに保存する
     function_signatures_[func.name_id] = TypeRegistry::FunctionSignature{
-        .return_type_id = func.return_type_id,
-        .parameter_types = std::move(param_types)
+        .return_type_id  = func.return_type_id,
+        .parameter_types = std::move(param_types),
+        .error_type_id   = func.error_type_id,
     };
 
+}
+
+void TypeChecker::register_errors() {
+    error_table_ = ErrorTable{};
+    for (const auto& e : error_decls_) {
+        std::string_view              err_name = interner_.GetString(e.name_id);
+        std::vector<std::string_view> variant_views;
+        variant_views.reserve(e.variants.size());
+        for (StringID vid : e.variants) {
+            variant_views.push_back(interner_.GetString(vid));
+        }
+        if (type_registry_.is_known_type(e.name_id) || !register_error(error_table_, err_name, variant_views)) {
+            report_error(e.name_id, "Duplicate or invalid error declaration", e.node);
+        }
+    }
 }
 
 void TypeChecker::register_structs() {
@@ -143,6 +161,7 @@ void TypeChecker::register_structs() {
 bool TypeChecker::check_all() {
     register_builtin_functions();
     register_structs();
+    register_errors();
 
     for (const auto& func : functions_) {
         register_function_signature(func);
@@ -194,6 +213,13 @@ void TypeChecker::check_function(const FunctionInfo& func) {
         }
     }
 
+    if (is_valid(func.error_type_id) && !has_error_type(error_table_, interner_.GetString(func.error_type_id))) {
+        report_error(func.name_id, "Unknown error type in return signature");
+    }
+
+    const StringID prev_error_type_id = active_func_error_type_id_;
+    active_func_error_type_id_        = func.error_type_id;
+
     symbol_table_.enter_scope(); // 関数のスコープに入る
 
     // 1. 引数の登録
@@ -221,6 +247,7 @@ void TypeChecker::check_function(const FunctionInfo& func) {
     }
 
     if (func.is_extern) {
+        active_func_error_type_id_ = prev_error_type_id;
         symbol_table_.exit_scope();
         return;
     }
@@ -244,8 +271,9 @@ void TypeChecker::check_function(const FunctionInfo& func) {
         (void)evaluate_expression(func.expression_statements[i], func.name_id);
         active_entity_idx_ = prev_entity;
     }
-    check_return_statements(func.name_id, func.return_type_id, func.return_statements);
+    check_return_statements(func.name_id, func.return_type_id, func.error_type_id, func.return_statements);
 
+    active_func_error_type_id_ = prev_error_type_id;
     symbol_table_.exit_scope(); // 関数のスコープから出る
 }
 
@@ -652,15 +680,19 @@ void TypeChecker::check_assignments(StringID func_name, const std::vector<Assign
 
 void TypeChecker::check_return_statements(StringID                       func_name,
                                           StringID                       expected_return_type,
+                                          StringID                       expected_error_type,
                                           const std::vector<ReturnInfo>& return_stmts) {
 
-    bool is_void = (expected_return_type == interner_.Intern("void"))  || !is_valid(expected_return_type);
+    bool is_void = (expected_return_type == interner_.Intern("void")) || !is_valid(expected_return_type);
 
     for (const auto& ret : return_stmts) {
 
         if (is_void) {
             if (ret.has_value()) {
-                report_error(func_name, "Cannot return a value from void function", ret.value_node);
+                StringID actual_type = evaluate_expression(ret.value_node, func_name);
+                if (!is_valid(expected_error_type) || actual_type != expected_error_type) {
+                    report_error(func_name, "Cannot return a value from void function", ret.value_node);
+                }
             }
 
         } else {
@@ -669,7 +701,8 @@ void TypeChecker::check_return_statements(StringID                       func_na
             } else {
                 // 2. 値があるなら型を計算してチェック
                 StringID actual_type = evaluate_expression(ret.value_node, func_name);
-                if (is_valid(actual_type) && actual_type != expected_return_type) {
+                if (is_valid(actual_type) && actual_type != expected_return_type &&
+                    (!is_valid(expected_error_type) || actual_type != expected_error_type)) {
                     report_error(func_name, "Return type mismatch", ret.value_node);
                 }
             }
@@ -708,6 +741,8 @@ StringID TypeChecker::evaluate_expression(TSNode expr_node, StringID func_name) 
         return evaluate_cast(expr_node, func_name);
     } else if (node_type == "call_expression") {
         return evaluate_call(expr_node, func_name);
+    } else if (node_type == "try_expression") {
+        return evaluate_try(expr_node, func_name);
     } else if (node_type == "member_expression") {
         return evaluate_member(expr_node, func_name);
     } else if (node_type == "struct_literal") {
@@ -831,9 +866,42 @@ StringID TypeChecker::evaluate_call(TSNode node, StringID func_name) {
     if (has_error) {
         return kInvalidStringID;
     }
+    if (is_valid(sig.error_type_id) && !in_try_expr_) {
+        report_error(func_name, "Function returning error union must be called with 'try'", node);
+        return kInvalidStringID;
+    }
     // 4.関数の戻り値型を返す
     return sig.return_type_id;
 };
+
+StringID TypeChecker::evaluate_try(TSNode node, StringID func_name) {
+    TSNode expr_node = ts_node_child_by_field_name(node, "expr", 4);
+    if (ts_node_is_null(expr_node)) {
+        return kInvalidStringID;
+    }
+    if (std::string_view(ts_node_type(expr_node)) != "call_expression") {
+        report_error(func_name, "'try' requires a function call expression", expr_node);
+        return kInvalidStringID;
+    }
+
+    TSNode   fn_node = ts_node_child_by_field_name(expr_node, "function", 8);
+    StringID fn_id   = get_node_string_id(fn_node);
+    auto     it      = function_signatures_.find(fn_id);
+    if (it == function_signatures_.end() || !is_valid(it->second.error_type_id)) {
+        report_error(func_name, "'try' requires a function returning an error union", expr_node);
+        return kInvalidStringID;
+    }
+
+    if (!is_valid(active_func_error_type_id_) || active_func_error_type_id_ != it->second.error_type_id) {
+        report_error(func_name, "Error type mismatch in 'try' propagation", node);
+    }
+
+    const bool prev_in_try = in_try_expr_;
+    in_try_expr_           = true;
+    StringID res_type      = evaluate_call(expr_node, func_name);
+    in_try_expr_           = prev_in_try;
+    return res_type;
+}
 
 const StructInfo* TypeChecker::find_struct(StringID name_id) const {
     for (size_t i = 0; i < structs_.size(); ++i) {
@@ -934,6 +1002,17 @@ StringID TypeChecker::evaluate_member(TSNode node, StringID func_name) {
 
     StringID target_obj_id = get_node_string_id(obj_node);
     StringID target_prop_id = get_node_string_id(prop_node);
+
+    if (has_error_type(error_table_, interner_.GetString(target_obj_id))) {
+        const uint32_t tag = find_error_tag(error_table_, interner_.GetString(target_obj_id), interner_.GetString(target_prop_id));
+        if (tag == 0) {
+            report_error(func_name,
+                         "Unknown error variant: " + std::string(interner_.GetString(target_prop_id)),
+                         prop_node);
+            return kInvalidStringID;
+        }
+        return target_obj_id;
+    }
 
     StringID local_type_id = symbol_table_.lookup(target_obj_id);
     if (is_valid(local_type_id)) {

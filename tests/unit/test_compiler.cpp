@@ -2601,4 +2601,84 @@ TEST(TypeCheckerTest, ExternFunctionDeclarationAndCalls) {
     ts_parser_delete(parser);
 }
 
+TEST(TypeCheckerTest, ErrorDeclarationUnionAndTryPropagation) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        error MathError { DivByZero, Negative }
+
+        fun safe_div(a: i32, b: i32) -> i32 || MathError {
+            if b == 0 {
+                return MathError.DivByZero;
+            }
+            if a < 0 {
+                return MathError.Negative;
+            }
+            return a / b;
+        }
+
+        fun compute(a: i32, b: i32) -> i32 || MathError {
+            val q = try safe_div(a, b);
+            return q + 10;
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source,
+                                     analyzer.get_functions(),
+                                     registry,
+                                     interner,
+                                     axiom::ComponentRegistry_DOD{},
+                                     analyzer.get_entities(),
+                                     analyzer.get_entity_registry(),
+                                     analyzer.get_structs(),
+                                     analyzer.get_error_decls());
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        error MathError { DivByZero }
+        error IoError { NotFound }
+
+        fun safe_div(a: i32, b: i32) -> i32 || MathError {
+            if b == 0 {
+                return MathError.Unknown;
+            }
+            return a / b;
+        }
+
+        fun bad_no_try() -> i32 {
+            return safe_div(10, 2);
+        }
+
+        fun bad_mismatch() -> i32 || IoError {
+            return try safe_div(10, 2);
+        }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source,
+                                   bad_analyzer.get_functions(),
+                                   registry,
+                                   interner,
+                                   axiom::ComponentRegistry_DOD{},
+                                   bad_analyzer.get_entities(),
+                                   bad_analyzer.get_entity_registry(),
+                                   bad_analyzer.get_structs(),
+                                   bad_analyzer.get_error_decls());
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_GE(bad_checker.get_errors().size(), 3U);
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
 

@@ -46,21 +46,19 @@ module.exports = grammar({
     function_declaration: $ => seq(
       optional('pub'), 'fun', field('name', $.identifier),
         '(', field('parameters', optional($.parameter_list)), ')',
-      optional(seq('->', field('return_type', choice('void', $._type_expression)))),
+      optional(seq('->', field('return_type', choice('void', $._type)), optional(seq('||', field('error_type', $.type_identifier))))),
       field('body', $.block)
     ),
 
     extern_function_declaration: $ => seq(
       'extern', 'fun', field('name', $.identifier),
       '(', field('parameters', optional($.parameter_list)), ')',
-      optional(seq('->', field('return_type', choice('void', $._type_expression)))),
+      optional(seq('->', field('return_type', choice('void', $._type)), optional(seq('||', field('error_type', $.type_identifier))))),
       ';'
     ),
 
     parameter_list: $ => seq($.parameter, repeat(seq(',', $.parameter))),
     parameter: $ => seq(field('name', $.identifier), ':', field('type', $._type)),
-
-    _type_expression: $ => seq($._type, optional(seq('or', $.type_identifier))),
 
     variable_declaration: $ => seq(
       choice('val', 'var'), field('name', $.identifier),
@@ -169,7 +167,7 @@ module.exports = grammar({
     member_expression: $ => prec('member', seq(
       field('object', choice($.identifier, $.type_identifier, $.index_expression)),
       '.',
-      field('property', $.identifier)
+      field('property', choice($.identifier, $.type_identifier))
     )),
 
       call_expression: $ => prec('call', seq(
@@ -231,7 +229,7 @@ module.exports = grammar({
           ']'
       )),
 
-    try_expression: $ => prec('try', seq('try', $._expression)),
+    try_expression: $ => prec('try', seq('try', field('expr', $._expression))),
 
     binary_expression: $ => choice(
       prec.left('or', seq($._expression, '||', $._expression)),

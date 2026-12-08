@@ -690,7 +690,8 @@ std::vector<LspDiagnostic> LanguageService::analyze_diagnostics(std::string_view
                          comp_reg,
                          analyzer.get_entities(),
                          analyzer.get_entity_registry(),
-                         analyzer.get_structs());
+                         analyzer.get_structs(),
+                         analyzer.get_error_decls());
     (void)checker.check_all();
 
     const auto& errors = checker.get_errors();

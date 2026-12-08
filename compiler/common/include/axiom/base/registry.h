@@ -169,6 +169,7 @@ struct ReturnInfo {
 struct FunctionInfo {
     StringID name_id;         // 関数名のID（例: "update"）
     StringID return_type_id;  // 戻り値型のID（例: "void"）
+    StringID error_type_id { kInvalidStringID }; // エラー共用型のエラー型ID（-> T || E の E）
     bool     is_extern { false };
 
     std::vector<ParameterInfo> parameters;      // 仮引数リスト
@@ -196,6 +197,13 @@ struct StructInfo {
     StringID                     name_id { kInvalidStringID };
     std::vector<StructFieldInfo> fields;
     TSNode                       node {};
+};
+
+/// error 宣言 1 つ分の情報
+struct ErrorDeclInfo {
+    StringID              name_id { kInvalidStringID };
+    std::vector<StringID> variants;
+    TSNode                node {};
 };
 
 } // namespace axiom

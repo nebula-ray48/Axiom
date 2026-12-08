@@ -111,6 +111,7 @@ public:
     struct FunctionSignature {
         StringID return_type_id;
         std::vector<StringID> parameter_types;
+        StringID error_type_id { kInvalidStringID };
     };
 
 private:

@@ -243,7 +243,8 @@ int main(int argc, char* argv[]) {
                                comp_registry,
                                analyzer.get_entities(),
                                analyzer.get_entity_registry(),
-                               analyzer.get_structs());
+                               analyzer.get_structs(),
+                               analyzer.get_error_decls());
 
     if (!checker.check_all()) {
         bool use_color = IS_TTY(stderr);
