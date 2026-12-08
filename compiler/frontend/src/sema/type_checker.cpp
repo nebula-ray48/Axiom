@@ -220,6 +220,11 @@ void TypeChecker::check_function(const FunctionInfo& func) {
         }
     }
 
+    if (func.is_extern) {
+        symbol_table_.exit_scope();
+        return;
+    }
+
     // 2. 変数宣言の一括検査
     check_variables(func.name_id, func.variables);
 

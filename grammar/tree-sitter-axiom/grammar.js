@@ -31,6 +31,7 @@ module.exports = grammar({
       $.struct_declaration,
       $.error_declaration,
       $.function_declaration,
+      $.extern_function_declaration,
       $.variable_declaration
     ),
 
@@ -47,6 +48,13 @@ module.exports = grammar({
         '(', field('parameters', optional($.parameter_list)), ')',
       optional(seq('->', field('return_type', choice('void', $._type_expression)))),
       field('body', $.block)
+    ),
+
+    extern_function_declaration: $ => seq(
+      'extern', 'fun', field('name', $.identifier),
+      '(', field('parameters', optional($.parameter_list)), ')',
+      optional(seq('->', field('return_type', choice('void', $._type_expression)))),
+      ';'
     ),
 
     parameter_list: $ => seq($.parameter, repeat(seq(',', $.parameter))),

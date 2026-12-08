@@ -43,7 +43,7 @@ void Analyzer::analyze_root(TSNode root_node) {
     for (uint32_t i = 0; i < count; ++i) {
         TSNode child = ts_node_named_child(root_node, i);
         std::string_view type = ts_node_type(child);
-        if (type == "function_declaration") {
+        if (type == "function_declaration" || type == "extern_function_declaration") {
             analyze_function(child);
         } else if (type == "entity_declaration") {
             TSNode name_node = ts_node_child_by_field_name(child, "name", 4);
@@ -83,6 +83,7 @@ StringID Analyzer::get_node_string_id(TSNode node) {
 ///   3. フィールド "body" でブロックを取得し、analyze_block() に委譲
 void Analyzer::analyze_function(TSNode func_node) {
     FunctionInfo info;
+    info.is_extern = (std::string_view(ts_node_type(func_node)) == "extern_function_declaration");
 
     // "name" フィールドから関数名の StringID を取得（4は "name" の文字列長）
     TSNode name_node = ts_node_child_by_field_name(func_node, "name", 4);

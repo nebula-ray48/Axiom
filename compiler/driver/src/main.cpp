@@ -67,6 +67,7 @@ enum class Command {
     Vm,       // vm
     Run,      // run (JIT)
     EmitAsm,  // emit-asm (.s アセンブリ出力)
+    EmitObj,  // emit-obj (.o オブジェクトファイル出力)
     Build,    // build (clang アセンブル＆リンクで実行可能バイナリ生成)
     Help,     // --help または引数不正
 };
@@ -101,6 +102,8 @@ CliOptions parse_args(int argc, char* argv[]) {
             opts.command = Command::Run;
         } else if (arg == "emit-asm") {
             opts.command = Command::EmitAsm;
+        } else if (arg == "emit-obj") {
+            opts.command = Command::EmitObj;
         } else if (arg == "build") {
             opts.command = Command::Build;
         } else if (arg == "-o" || arg == "--output") {
@@ -141,6 +144,7 @@ void print_usage(const char* prog_name) {
               << "  vm        Execute using reference IR VM\n"
               << "  run       Execute natively using ARM64 JIT\n"
               << "  emit-asm  Emit ARM64 assembly (.s)\n"
+              << "  emit-obj  Emit relocatable object file (.o) via system clang\n"
               << "  build     Build standalone native executable via system clang\n"
               << "  help      Show this help message\n\n"
               << "Options:\n"
@@ -169,8 +173,12 @@ std::optional<std::string> read_file(const std::string& path) {
     return true;
 }
 
-[[maybe_unused]] bool assemble_with_clang(std::string_view asm_code, std::string_view output_bin) {
-    std::string cmd = std::format("clang -x assembler - -o {}", output_bin);
+[[maybe_unused]] bool assemble_with_clang(std::string_view asm_code,
+                                          std::string_view output_path,
+                                          bool             object_only = false) {
+    std::string cmd = object_only
+        ? std::format("clang -x assembler - -c -o {}", output_path)
+        : std::format("clang -x assembler - -o {}", output_path);
 #if defined(_WIN32)
     FILE* pipe = _popen(cmd.c_str(), "wb");
 #else
@@ -309,6 +317,18 @@ int main(int argc, char* argv[]) {
             if (opts.output_path.empty()) {
                 std::cout << asm_code;
             } else if (!axiom::write_file(opts.output_path, asm_code)) {
+                return 1;
+            }
+            break;
+        }
+
+        case axiom::Command::EmitObj: {
+            axiom::codegen::Arm64AsmEmitter emitter(interner);
+            std::string asm_code = emitter.emit_module(module);
+            std::string out_obj  = opts.output_path.empty()
+                ? (std::filesystem::path(opts.file_path).stem().string() + ".o")
+                : opts.output_path;
+            if (!axiom::assemble_with_clang(asm_code, out_obj, true)) {
                 return 1;
             }
             break;

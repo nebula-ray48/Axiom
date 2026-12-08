@@ -2541,4 +2541,64 @@ TEST(TypeCheckerTest, StructParameterAndReturnTypeChecking) {
     ts_parser_delete(parser);
 }
 
+TEST(TypeCheckerTest, ExternFunctionDeclarationAndCalls) {
+    axiom::StringInterner interner;
+    axiom::TypeRegistry   registry(interner);
+    TSParser*             parser = ts_parser_new();
+    ts_parser_set_language(parser, tree_sitter_axiom());
+
+    const char* valid_source = R"(
+        struct Vec2 { x: f32, y: f32 }
+
+        extern fun host_scale(v: Vec2, s: f32) -> Vec2;
+        extern fun host_log(code: i32) -> void;
+
+        pub fun step(x: f32, y: f32) -> i32 {
+            val v = Vec2 { x: x, y: y };
+            val out = host_scale(v, 2.0);
+            host_log(42);
+            return (out.x + out.y) as i32;
+        }
+    )";
+    TSTree* tree = ts_parser_parse_string(parser, nullptr, valid_source, static_cast<uint32_t>(strlen(valid_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree)));
+    axiom::Analyzer analyzer(valid_source, interner);
+    analyzer.analyze_root(ts_tree_root_node(tree));
+    axiom::TypeChecker valid_checker(valid_source,
+                                     analyzer.get_functions(),
+                                     registry,
+                                     interner,
+                                     axiom::ComponentRegistry_DOD{},
+                                     analyzer.get_entities(),
+                                     analyzer.get_entity_registry(),
+                                     analyzer.get_structs());
+    EXPECT_TRUE(valid_checker.check_all());
+    EXPECT_TRUE(valid_checker.get_errors().empty());
+    ts_tree_delete(tree);
+
+    const char* bad_source = R"(
+        extern fun host_log(code: i32) -> void;
+        fun bad() -> void {
+            host_log(true);
+        }
+    )";
+    TSTree* bad_tree = ts_parser_parse_string(parser, nullptr, bad_source, static_cast<uint32_t>(strlen(bad_source)));
+    EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(bad_tree)));
+    axiom::Analyzer bad_analyzer(bad_source, interner);
+    bad_analyzer.analyze_root(ts_tree_root_node(bad_tree));
+    axiom::TypeChecker bad_checker(bad_source,
+                                   bad_analyzer.get_functions(),
+                                   registry,
+                                   interner,
+                                   axiom::ComponentRegistry_DOD{},
+                                   bad_analyzer.get_entities(),
+                                   bad_analyzer.get_entity_registry(),
+                                   bad_analyzer.get_structs());
+    EXPECT_FALSE(bad_checker.check_all());
+    ASSERT_EQ(bad_checker.get_errors().size(), 1U);
+    ts_tree_delete(bad_tree);
+
+    ts_parser_delete(parser);
+}
+
 

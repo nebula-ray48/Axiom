@@ -169,6 +169,7 @@ struct ReturnInfo {
 struct FunctionInfo {
     StringID name_id;         // 関数名のID（例: "update"）
     StringID return_type_id;  // 戻り値型のID（例: "void"）
+    bool     is_extern { false };
 
     std::vector<ParameterInfo> parameters;      // 仮引数リスト
     std::vector<ForEachInfo>   for_each_loops;  // 関数内の forEach 一覧

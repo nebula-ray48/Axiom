@@ -582,7 +582,7 @@ constexpr std::string_view kPrimitiveTypes[] = {
 };
 
 constexpr std::string_view kKeywords[] = {
-    "pub", "fun", "component", "entity", "struct", "error",
+    "pub", "extern", "fun", "component", "entity", "struct", "error",
     "spawn", "forEach", "where", "val", "var",
     "if", "else", "while", "for", "break", "continue", "return",
     "try", "as", "not", "true", "false", "soa", "aos",

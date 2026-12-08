@@ -5,6 +5,7 @@
 ; キーワード
 [
   "pub"
+  "extern"
   "fun"
   "component"
   "entity"
