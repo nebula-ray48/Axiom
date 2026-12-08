@@ -10,17 +10,6 @@
 
 namespace axiom {
 
-namespace {
-
-[[nodiscard]] constexpr uint32_t align_up(uint32_t value, uint32_t alignment) noexcept {
-    if (alignment <= 1U) {
-        return value;
-    }
-    return ((value + alignment - 1U) / alignment) * alignment;
-}
-
-}  // namespace
-
 StructLayout compute_struct_layout(std::span<const FieldSizeAlign> fields) {
     StructLayout out;
     if (fields.empty()) {
@@ -31,8 +20,13 @@ StructLayout compute_struct_layout(std::span<const FieldSizeAlign> fields) {
     uint32_t offset = 0;
 
     for (const FieldSizeAlign& field : fields) {
-        const uint32_t align = (field.align == 0U) ? 1U : field.align;
-        offset = align_up(offset, align);
+        uint32_t align = field.align;
+        if (align == 0U) {
+            align = 1U;
+        }
+        while (offset % align != 0U) {
+            offset += 1U;
+        }
         out.field_offsets.push_back(offset);
         offset += field.size;
         if (align > out.max_align) {
@@ -40,7 +34,10 @@ StructLayout compute_struct_layout(std::span<const FieldSizeAlign> fields) {
         }
     }
 
-    out.total_size = align_up(offset, out.max_align);
+    while (offset % out.max_align != 0U) {
+        offset += 1U;
+    }
+    out.total_size = offset;
     return out;
 }
 

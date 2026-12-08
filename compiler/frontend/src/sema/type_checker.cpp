@@ -30,6 +30,7 @@
 //   errors_ にすべてのエラーを蓄積し、check_all() の戻り値で成否を伝える。
 
 #include "axiom/sema/type_checker.h"
+#include "axiom/base/abi_layout.h"
 
 namespace axiom {
 
@@ -168,23 +169,54 @@ StringID TypeChecker::get_node_string_id(TSNode node) {
 ///   4. 変数・ループ・条件分岐を各サブ関数でチェック
 ///   5. exit_scope() でスコープを閉じる（関数内の変数をすべて消去）
 void TypeChecker::check_function(const FunctionInfo& func) {
-    // 戻り値型が未知の型ではないかチェック（void は現時点では組み込み型に含まれていない点に注意）
-    if (!type_registry_.is_builtin(func.return_type_id)) {
+    auto append_type_lanes = [&](StringID type_id, std::vector<Lane>& lanes) {
+        if (const StructInfo* s = find_struct(type_id)) {
+            for (const auto& f : s->fields) {
+                lanes.push_back((f.type_id == type_registry_.get_float32()) ? Lane::Float : Lane::Int);
+            }
+        } else if (type_id != type_registry_.get_void()) {
+            lanes.push_back((type_id == type_registry_.get_float32()) ? Lane::Float : Lane::Int);
+        }
+    };
+
+    // 戻り値型が未知の型ではないかチェック
+    if (!type_registry_.is_known_type(func.return_type_id)) {
         report_error(func.name_id, "Unknown return type");
+    } else if (find_struct(func.return_type_id) != nullptr) {
+        std::vector<Lane> ret_lanes;
+        append_type_lanes(func.return_type_id, ret_lanes);
+        const std::vector<RegAssignment> ret_abi = assign_abi_registers(ret_lanes);
+        for (const auto& r : ret_abi) {
+            if (!r.ok) {
+                report_error(func.name_id, "Struct return type exceeds ABI register limit (max 8 int / 8 float fields)");
+                break;
+            }
+        }
     }
 
     symbol_table_.enter_scope(); // 関数のスコープに入る
 
     // 1. 引数の登録
+    std::vector<Lane> param_lanes;
     for (const auto& param : func.parameters) {
-        // 引数の型が組み込み型でなければエラー
-        if (!type_registry_.is_builtin(param.type_id)) {
+        if (!type_registry_.is_known_type(param.type_id)) {
             report_error(func.name_id, "Unknown parameter type");
+        } else {
+            append_type_lanes(param.type_id, param_lanes);
         }
         // SymbolTable に登録。引数は val 扱い（is_mutable=false）
         bool success = symbol_table_.declare(param.name_id, param.type_id, false);
         if (!success) {
             report_error(func.name_id, "Duplicate parameter name");
+        }
+    }
+    if (!param_lanes.empty()) {
+        const std::vector<RegAssignment> param_abi = assign_abi_registers(param_lanes);
+        for (const auto& p : param_abi) {
+            if (!p.ok) {
+                report_error(func.name_id, "Function parameters exceed ABI register limit (max 8 int / 8 float values)");
+                break;
+            }
         }
     }
 
